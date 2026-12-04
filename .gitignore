@@ -1,0 +1,47 @@
+# Local project specification PDFs (never commit)
+Project.pdf
+Project_Guide.pdf
+
+# Environment & secrets
+.env
+.env.local
+*.pem
+*.key
+kubeconfig*
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+dist/
+build/
+
+# Node / React
+node_modules/
+services/ui/dist/
+services/ui/.vite/
+
+# Model weights & large artifacts (use release assets or registry)
+*.gguf
+*.safetensors
+*.bin
+*.pt
+*.pth
+models/
+
+# Local runtime data & traces
+data/
+traces/*.jsonl
+!traces/.gitkeep
+
+# IDE & OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
