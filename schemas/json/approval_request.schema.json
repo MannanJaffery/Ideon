@@ -1,0 +1,45 @@
+{
+  "$defs": {
+    "ApprovalStatus": {
+      "enum": [
+        "pending",
+        "approved",
+        "declined"
+      ],
+      "title": "ApprovalStatus",
+      "type": "string"
+    }
+  },
+  "description": "Human-in-the-loop budget/deep-search approval record.",
+  "properties": {
+    "run_id": {
+      "title": "Run Id",
+      "type": "string"
+    },
+    "action": {
+      "title": "Action",
+      "type": "string"
+    },
+    "estimated_cost_usd": {
+      "minimum": 0.0,
+      "title": "Estimated Cost Usd",
+      "type": "number"
+    },
+    "reason": {
+      "title": "Reason",
+      "type": "string"
+    },
+    "decision": {
+      "$ref": "#/$defs/ApprovalStatus",
+      "default": "pending"
+    }
+  },
+  "required": [
+    "run_id",
+    "action",
+    "estimated_cost_usd",
+    "reason"
+  ],
+  "title": "ApprovalRequest",
+  "type": "object"
+}

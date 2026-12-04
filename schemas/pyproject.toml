@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ideon-schemas"
+version = "0.1.0"
+description = "Shared Pydantic v2 and JSON schemas for Ideon modules"
+requires-python = ">=3.12"
+dependencies = [
+    "pydantic>=2.7,<3.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["ideon_schemas*"]

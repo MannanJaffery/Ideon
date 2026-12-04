@@ -1,0 +1,332 @@
+{
+  "$defs": {
+    "DimensionName": {
+      "enum": [
+        "demand_pain",
+        "competition",
+        "differentiation",
+        "feasibility",
+        "risk",
+        "learning"
+      ],
+      "title": "DimensionName",
+      "type": "string"
+    },
+    "DimensionScore": {
+      "description": "Output of a single validation scorer (M9 using M10).",
+      "properties": {
+        "dimension": {
+          "$ref": "#/$defs/DimensionName"
+        },
+        "score": {
+          "maximum": 5.0,
+          "minimum": 0.0,
+          "title": "Score",
+          "type": "number"
+        },
+        "confidence": {
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Confidence",
+          "type": "number"
+        },
+        "evidence_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Evidence Ids",
+          "type": "array"
+        },
+        "features": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "boolean"
+              }
+            ]
+          },
+          "title": "Features",
+          "type": "object"
+        },
+        "reason": {
+          "minLength": 1,
+          "title": "Reason",
+          "type": "string"
+        },
+        "rubric_version": {
+          "examples": [
+            "demand_pain@v3"
+          ],
+          "minLength": 1,
+          "title": "Rubric Version",
+          "type": "string"
+        },
+        "model": {
+          "examples": [
+            "scorer-lora@v2"
+          ],
+          "minLength": 1,
+          "title": "Model",
+          "type": "string"
+        },
+        "abstained": {
+          "default": false,
+          "title": "Abstained",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "dimension",
+        "score",
+        "confidence",
+        "reason",
+        "rubric_version",
+        "model"
+      ],
+      "title": "DimensionScore",
+      "type": "object"
+    },
+    "GateStatus": {
+      "enum": [
+        "pass",
+        "fail"
+      ],
+      "title": "GateStatus",
+      "type": "string"
+    },
+    "HardGates": {
+      "description": "Four deterministic hard gates evaluated before scoring in M11.",
+      "properties": {
+        "evidence": {
+          "$ref": "#/$defs/GateStatus"
+        },
+        "feasibility": {
+          "$ref": "#/$defs/GateStatus"
+        },
+        "risk": {
+          "$ref": "#/$defs/GateStatus"
+        },
+        "duplicate": {
+          "$ref": "#/$defs/GateStatus"
+        },
+        "failure_reasons": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Failure Reasons",
+          "type": "object"
+        }
+      },
+      "required": [
+        "evidence",
+        "feasibility",
+        "risk",
+        "duplicate"
+      ],
+      "title": "HardGates",
+      "type": "object"
+    },
+    "SensitivityResult": {
+      "description": "Result of +/-20% weight and +/-1 least-confident score perturbation.",
+      "properties": {
+        "runs": {
+          "minimum": 0,
+          "title": "Runs",
+          "type": "integer"
+        },
+        "flipped": {
+          "minimum": 0,
+          "title": "Flipped",
+          "type": "integer"
+        },
+        "flip_details": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Flip Details",
+          "type": "array"
+        }
+      },
+      "required": [
+        "runs",
+        "flipped"
+      ],
+      "title": "SensitivityResult",
+      "type": "object"
+    },
+    "StabilityLabel": {
+      "enum": [
+        "STABLE",
+        "BORDERLINE"
+      ],
+      "title": "StabilityLabel",
+      "type": "string"
+    },
+    "VerdictLabel": {
+      "enum": [
+        "GO",
+        "PIVOT",
+        "NO-GO",
+        "INSUFFICIENT_EVIDENCE"
+      ],
+      "title": "VerdictLabel",
+      "type": "string"
+    },
+    "WhatIfProposal": {
+      "description": "Actionable change computed by M11 to flip a verdict to GO.",
+      "properties": {
+        "change": {
+          "title": "Change",
+          "type": "string"
+        },
+        "dimension": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DimensionName"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "delta": {
+          "default": 0.0,
+          "title": "Delta",
+          "type": "number"
+        },
+        "new_score": {
+          "title": "New Score",
+          "type": "number"
+        },
+        "new_verdict": {
+          "$ref": "#/$defs/VerdictLabel"
+        }
+      },
+      "required": [
+        "change",
+        "new_score",
+        "new_verdict"
+      ],
+      "title": "WhatIfProposal",
+      "type": "object"
+    }
+  },
+  "description": "Complete deterministic verdict produced by M11 Verdict Engine.",
+  "properties": {
+    "idea_id": {
+      "title": "Idea Id",
+      "type": "string"
+    },
+    "version": {
+      "default": 1,
+      "minimum": 1,
+      "title": "Version",
+      "type": "integer"
+    },
+    "run_id": {
+      "title": "Run Id",
+      "type": "string"
+    },
+    "verdict": {
+      "$ref": "#/$defs/VerdictLabel"
+    },
+    "stability": {
+      "$ref": "#/$defs/StabilityLabel"
+    },
+    "score": {
+      "maximum": 100.0,
+      "minimum": 0.0,
+      "title": "Score",
+      "type": "number"
+    },
+    "confidence": {
+      "maximum": 1.0,
+      "minimum": 0.0,
+      "title": "Confidence",
+      "type": "number"
+    },
+    "gates": {
+      "$ref": "#/$defs/HardGates"
+    },
+    "weights": {
+      "additionalProperties": {
+        "type": "number"
+      },
+      "title": "Weights",
+      "type": "object"
+    },
+    "thresholds": {
+      "additionalProperties": {
+        "type": "number"
+      },
+      "title": "Thresholds",
+      "type": "object"
+    },
+    "scores": {
+      "items": {
+        "$ref": "#/$defs/DimensionScore"
+      },
+      "title": "Scores",
+      "type": "array"
+    },
+    "weakest_dimension": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Weakest Dimension"
+    },
+    "what_would_make_go": {
+      "items": {
+        "$ref": "#/$defs/WhatIfProposal"
+      },
+      "title": "What Would Make Go",
+      "type": "array"
+    },
+    "sensitivity": {
+      "$ref": "#/$defs/SensitivityResult"
+    },
+    "versions": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "title": "Versions",
+      "type": "object"
+    },
+    "reason": {
+      "default": "",
+      "title": "Reason",
+      "type": "string"
+    }
+  },
+  "required": [
+    "idea_id",
+    "run_id",
+    "verdict",
+    "stability",
+    "score",
+    "confidence",
+    "gates",
+    "weights",
+    "thresholds",
+    "scores",
+    "sensitivity"
+  ],
+  "title": "VerdictResult",
+  "type": "object"
+}

@@ -1,0 +1,58 @@
+{
+  "description": "Retrieved evidence snippet linked to a specific KB card chunk.",
+  "properties": {
+    "evidence_id": {
+      "examples": [
+        "card_8f21#c2"
+      ],
+      "pattern": "^[A-Za-z0-9_-]+#c\\d+$",
+      "title": "Evidence Id",
+      "type": "string"
+    },
+    "card_id": {
+      "minLength": 1,
+      "title": "Card Id",
+      "type": "string"
+    },
+    "quote": {
+      "minLength": 1,
+      "title": "Quote",
+      "type": "string"
+    },
+    "source": {
+      "minLength": 1,
+      "title": "Source",
+      "type": "string"
+    },
+    "url": {
+      "minLength": 1,
+      "title": "Url",
+      "type": "string"
+    },
+    "retrieved_at": {
+      "title": "Retrieved At",
+      "type": "string"
+    },
+    "score": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Score"
+    }
+  },
+  "required": [
+    "evidence_id",
+    "card_id",
+    "quote",
+    "source",
+    "url"
+  ],
+  "title": "EvidenceItem",
+  "type": "object"
+}
