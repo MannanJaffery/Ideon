@@ -1,118 +1,18 @@
-:root {
-  font-family: Inter, system-ui, -apple-system, sans-serif;
-  color: #0f172a;
-  background: #f8fafc;
-}
+@import "tailwindcss";
 
-body {
-  margin: 0;
-}
+@layer base {
+  :root {
+    --font-sans: "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
 
-.app-shell {
-  max-width: 1080px;
-  margin: 0 auto;
-  padding: 1.5rem;
-}
+  body {
+    font-family: var(--font-sans);
+    background-color: #020617;
+    color: #f1f5f9;
+  }
 
-.topbar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 1.25rem;
-}
-
-.tabs {
-  display: flex;
-  gap: 0.5rem;
-  flex-wrap: wrap;
-  margin-bottom: 1rem;
-}
-
-.tab-btn, .btn-primary, .btn-secondary {
-  padding: 0.5rem 0.9rem;
-  border-radius: 6px;
-  border: 1px solid #cbd5e1;
-  cursor: pointer;
-  font-weight: 600;
-}
-
-.tab-btn.active, .btn-primary {
-  background: #1d4ed8;
-  color: #ffffff;
-  border-color: #1d4ed8;
-}
-
-.card {
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
-  border-radius: 10px;
-  padding: 1.25rem;
-  margin-bottom: 1rem;
-}
-
-.verdict-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 0.75rem;
-}
-
-.verdict-badge {
-  color: #ffffff;
-  padding: 0.3rem 0.7rem;
-  border-radius: 999px;
-  font-weight: 700;
-  margin-right: 0.5rem;
-}
-
-.stability-pill, .version-pill, .gate-pill {
-  display: inline-block;
-  padding: 0.2rem 0.55rem;
-  border-radius: 6px;
-  font-size: 0.8rem;
-  background: #e2e8f0;
-  margin-right: 0.4rem;
-}
-
-.gate-pill.pass {
-  background: #dcfce7;
-  color: #166534;
-}
-
-.gate-pill.fail {
-  background: #fee2e2;
-  color: #991b1b;
-}
-
-.dimension-row {
-  border-top: 1px solid #f1f5f9;
-  padding: 0.65rem 0;
-}
-
-.dim-top, .dim-meta, .whatif-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.alert-box {
-  background: #fef3c7;
-  border: 1px solid #f59e0b;
-  padding: 0.75rem;
-  border-radius: 6px;
-  margin-bottom: 0.75rem;
-}
-
-.form-grid {
-  display: grid;
-  gap: 0.75rem;
-  max-width: 560px;
-}
-
-input, select, textarea {
-  width: 100%;
-  padding: 0.5rem;
-  border: 1px solid #cbd5e1;
-  border-radius: 6px;
-  box-sizing: border-box;
+  code, pre, .font-mono {
+    font-family: var(--font-mono);
+  }
 }
