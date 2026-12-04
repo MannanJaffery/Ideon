@@ -1,0 +1,22 @@
+{
+  "before": {
+    "accuracy": 1.0,
+    "false_go_on_nogo": 0,
+    "matrix": {
+      "GO->GO": 2,
+      "PIVOT->PIVOT": 2,
+      "NO-GO->NO-GO": 3,
+      "INSUFFICIENT_EVIDENCE->INSUFFICIENT_EVIDENCE": 1
+    }
+  },
+  "after": {
+    "accuracy": 1.0,
+    "false_go_on_nogo": 0,
+    "matrix": {
+      "GO->GO": 2,
+      "PIVOT->PIVOT": 2,
+      "NO-GO->NO-GO": 3,
+      "INSUFFICIENT_EVIDENCE->INSUFFICIENT_EVIDENCE": 1
+    }
+  }
+}
