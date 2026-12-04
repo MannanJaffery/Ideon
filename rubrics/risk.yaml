@@ -1,0 +1,21 @@
+dimension: risk
+version: 3
+scale: 0-5
+anchors:
+  5: "No legal, privacy, scraping-ToS, safety, or single-platform API-kill risk."
+  4: "Minimal operational risk; uses public official APIs with clear fallbacks."
+  3: "Moderate dependency on one third-party API or rate limit; manageable with caching."
+  2: "Significant ToS, GDPR/privacy, or platform-dependency concern."
+  1: "High legal, copyright, or safety risk without mitigation."
+  0: "Direct legal/safety blocker (e.g., unauthorized scraping of private data)."
+features:
+  - tos_compliant
+  - pii_involved
+  - platform_dependency_count
+output_schema: score, confidence, evidence_ids, reason
+examples:
+  - input: "IDEA: Official API aggregator with robots.txt checks. EVIDENCE: [card_701#c0] Uses public Firebase HN and GitHub REST APIs."
+    expected:
+      score: 4.5
+      confidence: 0.85
+      evidence_ids: ["card_701#c0"]

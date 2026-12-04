@@ -1,0 +1,22 @@
+dimension: feasibility
+version: 3
+scale: 0-5
+anchors:
+  5: "Fits comfortably within student's available hours, existing skills, and compute with >25% buffer."
+  4: "Fits within available hours and compute; requires learning at most one minor tool."
+  3: "Tight fit to available hours; requires careful scoping to finish on time."
+  2: "Exceeds available hours or requires paid GPUs/APIs not in student's profile."
+  1: "Requires multi-month full-time team effort or specialized hardware."
+  0: "Impossible within student's constraints."
+features:
+  - estimated_hours
+  - available_hours
+  - skill_match_ratio
+  - compute_compatible
+output_schema: score, confidence, evidence_ids, reason
+examples:
+  - input: "IDEA: FastAPI + React MVP in 120h. PROFILE: 240h available, python+react skills, laptop."
+    expected:
+      score: 4.5
+      confidence: 0.90
+      evidence_ids: ["card_601#c0"]

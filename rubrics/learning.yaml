@@ -1,0 +1,20 @@
+dimension: learning
+version: 3
+scale: 0-5
+anchors:
+  5: "Directly builds high-value skills the student wants and produces a strong portfolio/CV artifact."
+  4: "Teaches relevant modern engineering practices aligned with student goals."
+  3: "Moderate learning value; mostly uses skills the student already knows."
+  2: "Repetitive CRUD work with little new technical depth."
+  1: "Minimal learning or portfolio relevance."
+  0: "No alignment with student's learning goals."
+features:
+  - new_skills_count
+  - goal_alignment
+output_schema: score, confidence, evidence_ids, reason
+examples:
+  - input: "IDEA: Multi-agent RAG + K8s system. PROFILE: wants MLOps & Kubernetes portfolio."
+    expected:
+      score: 5.0
+      confidence: 0.90
+      evidence_ids: ["card_801#c0"]
