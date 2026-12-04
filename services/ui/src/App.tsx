@@ -51,8 +51,15 @@ export default function App() {
 
   const [nicheWish, setNicheWish] = useState("devtools");
   const [discoveredIdeas, setDiscoveredIdeas] = useState<
-    Array<{ idea_id: string; title: string; text: string; evidence_ids?: string[] }>
+    Array<{
+      idea_id: string;
+      title: string;
+      text: string;
+      evidence_ids?: string[];
+      verdict?: VerdictResult;
+    }>
   >([]);
+  const [compareIds, setCompareIds] = useState<string[]>([]);
 
   const [ideaTitle, setIdeaTitle] = useState("");
   const [ideaText, setIdeaText] = useState("");
@@ -450,7 +457,7 @@ export default function App() {
                   />
                   <Button type="submit" disabled={loading || !token}>
                     <Compass className="h-4 w-4" />
-                    {loading ? "Discovering..." : "Discover"}
+                    {loading ? "Discovering..." : token ? "Discover" : "Sign In to Discover"}
                   </Button>
                 </form>
 
@@ -461,11 +468,31 @@ export default function App() {
                         key={idea.idea_id}
                         className="rounded-xl border border-slate-800 bg-slate-950/60 p-4"
                       >
-                        <h3 className="font-semibold text-white">{idea.title}</h3>
+                        <div className="flex items-start justify-between gap-2">
+                          <h3 className="font-semibold text-white">{idea.title}</h3>
+                          {idea.verdict && (
+                            <Badge
+                              variant={
+                                idea.verdict.verdict === "GO"
+                                  ? "success"
+                                  : idea.verdict.verdict === "PIVOT"
+                                    ? "warning"
+                                    : idea.verdict.verdict === "NO-GO"
+                                      ? "destructive"
+                                      : "neutral"
+                              }
+                            >
+                              {idea.verdict.verdict} ({idea.verdict.score.toFixed(0)})
+                            </Badge>
+                          )}
+                        </div>
                         <p className="mt-1.5 text-sm text-slate-300">{idea.text}</p>
+                        {idea.verdict?.reason && (
+                          <p className="mt-1.5 text-xs text-slate-400">{idea.verdict.reason}</p>
+                        )}
                         <div className="mt-3 flex items-center justify-between">
                           <span className="font-mono text-xs text-slate-500">
-                            {idea.evidence_ids?.join(", ") || "KB grounded"}
+                            {idea.evidence_ids?.join(", ") || "On-demand scout"}
                           </span>
                           <Button
                             size="sm"
@@ -473,10 +500,11 @@ export default function App() {
                             onClick={() => {
                               setIdeaTitle(idea.title);
                               setIdeaText(idea.text);
+                              if (idea.verdict) setVerdict(idea.verdict);
                               setTab("validate");
                             }}
                           >
-                            Validate This
+                            Open Verdict
                           </Button>
                         </div>
                       </div>
@@ -553,27 +581,106 @@ export default function App() {
               exit={{ opacity: 0, y: -8 }}
             >
               <Card>
-                <h2 className="mb-4 text-lg font-semibold text-white">Idea History & Versions</h2>
+                <div className="mb-4">
+                  <h2 className="text-lg font-semibold text-white">Idea History & Comparison</h2>
+                  <p className="text-sm text-slate-400">
+                    Every idea you validate is saved here with its version history. Select any two
+                    ideas below to compare them across all 6 dimensions.
+                  </p>
+                </div>
                 {history.length === 0 ? (
-                  <p className="text-sm text-slate-400">No saved ideas yet.</p>
+                  <p className="text-sm text-slate-400">
+                    No saved ideas yet. Validate an idea first to track versions and compare.
+                  </p>
                 ) : (
                   <div className="space-y-3">
-                    {history.map((item) => (
-                      <div
-                        key={item.id}
-                        className="flex items-center justify-between rounded-lg border border-slate-800 bg-slate-950/60 px-4 py-3"
-                      >
-                        <div>
-                          <div className="font-medium text-white">{item.title}</div>
-                          <div className="font-mono text-xs text-slate-400">
-                            v{item.latest_version}
+                    {history.map((item) => {
+                      const checked = compareIds.includes(item.id);
+                      return (
+                        <div
+                          key={item.id}
+                          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-800 bg-slate-950/60 px-4 py-3"
+                        >
+                          <label className="flex items-center gap-3 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() =>
+                                setCompareIds((prev) =>
+                                  prev.includes(item.id)
+                                    ? prev.filter((x) => x !== item.id)
+                                    : [...prev.slice(-1), item.id]
+                                )
+                              }
+                            />
+                            <div>
+                              <div className="font-medium text-white">{item.title}</div>
+                              <div className="font-mono text-xs text-slate-400">
+                                v{item.latest_version} · Score{" "}
+                                {item.latest_verdict?.score.toFixed(1) ?? "-"}
+                              </div>
+                            </div>
+                          </label>
+                          <div className="flex items-center gap-2">
+                            <Badge variant="neutral">
+                              {item.latest_verdict?.verdict ?? "pending"}
+                            </Badge>
+                            {item.latest_verdict && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => {
+                                  setVerdict(item.latest_verdict!);
+                                  setTab("validate");
+                                }}
+                              >
+                                View
+                              </Button>
+                            )}
                           </div>
                         </div>
-                        <Badge variant="neutral">
-                          {item.latest_verdict?.verdict ?? "pending"}
-                        </Badge>
-                      </div>
-                    ))}
+                      );
+                    })}
+                  </div>
+                )}
+
+                {compareIds.length === 2 && (
+                  <div className="mt-6 rounded-xl border border-indigo-500/30 bg-slate-950/80 p-4">
+                    <h3 className="mb-3 text-sm font-semibold text-indigo-200">
+                      Side-by-Side 6-Dimension Comparison
+                    </h3>
+                    {(() => {
+                      const a = history.find((h) => h.id === compareIds[0])?.latest_verdict;
+                      const b = history.find((h) => h.id === compareIds[1])?.latest_verdict;
+                      if (!a || !b) return null;
+                      return (
+                        <table className="w-full text-left text-xs">
+                          <thead>
+                            <tr className="border-b border-slate-800 text-slate-400">
+                              <th className="py-2">Dimension</th>
+                              <th className="py-2">{history.find((h) => h.id === compareIds[0])?.title}</th>
+                              <th className="py-2">{history.find((h) => h.id === compareIds[1])?.title}</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {a.scores.map((sa) => {
+                              const sb = b.scores.find((s) => s.dimension === sa.dimension);
+                              return (
+                                <tr key={sa.dimension} className="border-b border-slate-900">
+                                  <td className="py-2 capitalize text-slate-300">
+                                    {sa.dimension.replace("_", " ")}
+                                  </td>
+                                  <td className="py-2 font-mono text-indigo-300">{sa.score.toFixed(1)}</td>
+                                  <td className="py-2 font-mono text-emerald-300">
+                                    {sb ? sb.score.toFixed(1) : "-"}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      );
+                    })()}
                   </div>
                 )}
               </Card>

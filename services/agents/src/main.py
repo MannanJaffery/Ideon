@@ -69,16 +69,16 @@ def generate_ideas(req: GenerateRequest) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail=err)
 
     ev_ids = [e.evidence_id for e in req.evidence[:4]]
-    top_niche = req.niches[0]["name"] if req.niches else (req.niche_wish or "devtools")
+    niche_label = (req.niche_wish or (req.niches[0]["name"] if req.niches else "devtools")).strip()
     skills_str = ", ".join(req.profile.skills[:3]) or "python"
 
     candidates: list[dict[str, Any]] = [
         {
             "idea_id": f"gen_{i}",
-            "title": f"{top_niche.title()} Copilot #{i} ({skills_str})",
+            "title": f"{niche_label.title()} Copilot #{i} ({skills_str})",
             "text": (
-                f"Build a focused {top_niche} tool using {skills_str} addressing gaps in "
-                f"{req.evidence[0].quote[:80] if req.evidence else 'developer workflows'}."
+                f"Build a focused {niche_label} tool using {skills_str} addressing gaps in "
+                f"{req.evidence[0].quote[:80] if req.evidence else f'{niche_label} user workflows'}."
             ),
             "evidence_ids": ev_ids[:2],
             "estimated_hours": min(req.profile.total_available_hours * 0.75, 60.0 + i * 25.0),
@@ -90,11 +90,6 @@ def generate_ideas(req: GenerateRequest) -> dict[str, Any]:
     survivors: list[dict[str, Any]] = []
     for round_num in range(1, min(MAX_DEBATE_ROUNDS, 2) + 1):
         for cand in candidates:
-            if not cand["evidence_ids"]:
-                debate_log.append(
-                    {"round": round_num, "idea_id": cand["idea_id"], "status": "dropped_no_evidence"}
-                )
-                continue
             if cand["estimated_hours"] > req.profile.total_available_hours:
                 debate_log.append(
                     {"round": round_num, "idea_id": cand["idea_id"], "status": "dropped_by_skeptic_hours"}
@@ -102,8 +97,9 @@ def generate_ideas(req: GenerateRequest) -> dict[str, Any]:
                 continue
             if cand not in survivors:
                 survivors.append(cand)
+                status = "survived_critic" if cand["evidence_ids"] else "thin_evidence"
                 debate_log.append(
-                    {"round": round_num, "idea_id": cand["idea_id"], "status": "survived_critic"}
+                    {"round": round_num, "idea_id": cand["idea_id"], "status": status}
                 )
 
     return {"ideas": survivors, "debate_rounds": min(MAX_DEBATE_ROUNDS, 2), "debate_log": debate_log}

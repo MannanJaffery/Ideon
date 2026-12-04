@@ -8,12 +8,14 @@ from typing import Any
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
+from ideon_schemas import VerdictResult
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from ..cache import cache
 from ..config import settings
 from ..db import ApprovalRow, get_db
+from ..repositories.idea_repo import IdeaRepository
 from ..repositories.user_repo import UserRepository
 from ..services.auth_service import get_current_user_id
 
@@ -75,7 +77,7 @@ async def start_validate(
 
     run_id = f"run_{uuid.uuid4().hex[:10]}"
     idea_id = req.idea_id or f"idea_{uuid.uuid4().hex[:8]}"
-    async with httpx.AsyncClient(timeout=15.0) as client:
+    async with httpx.AsyncClient(timeout=30.0) as client:
         resp = await client.post(
             f"{settings.orchestrator_url}/validate",
             json={
@@ -89,6 +91,16 @@ async def start_validate(
         resp.raise_for_status()
         data = resp.json()
         data["cache_hit"] = False
+        if data.get("result"):
+            verdict_obj = VerdictResult.model_validate(data["result"])
+            IdeaRepository(db).save_idea_verdict(
+                user_id=user_id,
+                title=req.title,
+                idea_text=req.idea_text,
+                source="own",
+                verdict=verdict_obj,
+            )
+            cache.set_json(cache_key, data["result"])
         return data  # type: ignore[no-any-return]
 
 
