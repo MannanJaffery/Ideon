@@ -1,0 +1,19 @@
+{
+  "description": "First reply is not valid JSON, the single retry returns schema-valid ideas.",
+  "responses": [
+    {
+      "choices": [{"message": {"content": "{ideas: [ {title: broken"}}],
+      "usage": {"prompt_tokens": 800, "completion_tokens": 20}
+    },
+    {
+      "choices": [
+        {
+          "message": {
+            "content": "{\"ideas\": [{\"title\": \"CI log triage assistant\", \"text\": \"A GitHub Action that groups noisy CI failures and highlights the first real error for small student teams.\", \"evidence_ids\": [\"card_0#c0\", \"card_2#c0\"], \"estimated_hours\": 70}]}"
+          }
+        }
+      ],
+      "usage": {"prompt_tokens": 880, "completion_tokens": 120}
+    }
+  ]
+}

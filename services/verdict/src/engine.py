@@ -319,9 +319,7 @@ def evaluate_verdict(inp: VerdictInput, cfg: VerdictConfig | None = None) -> Ver
     verdict_label, weakest = decide_label(weighted_score, score_map, cfg)
     sensitivity = run_sensitivity(verdict_label, adjusted_scores, score_map, weights, cfg)
     stability = StabilityLabel.BORDERLINE if sensitivity.flipped > 0 else StabilityLabel.STABLE
-    what_if = compute_what_would_make_go(
-        verdict_label, stability, adjusted_scores, score_map, weights, cfg
-    )
+    what_if = compute_what_would_make_go(verdict_label, stability, adjusted_scores, score_map, weights, cfg)
 
     return VerdictResult(
         idea_id=inp.idea_id,
