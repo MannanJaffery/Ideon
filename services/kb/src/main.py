@@ -75,8 +75,8 @@ def search(req: SearchRequest) -> list[EvidenceItem]:
 
 
 @app.get("/niches")
-def get_niches() -> list[dict[str, Any]]:
-    return analyze_niches(get_store())
+def get_niches(refresh: bool = False) -> list[dict[str, Any]]:
+    return analyze_niches(get_store(), refresh=refresh)
 
 
 @app.get("/stats")

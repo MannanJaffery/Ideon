@@ -154,6 +154,7 @@ class KnowledgeBaseStore:
         self.reranker: Reranker | None = build_reranker() if reranker is _UNSET else reranker
         self._lock = threading.RLock()
         self._index_ready = False
+        self.niches_dirty = False
 
         self.cards: dict[str, IdeaCard] = {}
         self.card_niche: dict[str, str | None] = {}
@@ -291,6 +292,8 @@ class KnowledgeBaseStore:
                 s.commit()
             self._embed_into_index(new_chunks)
             self.index.flush()
+            if added:
+                self.niches_dirty = True
             return {
                 "added": added,
                 "dropped": dropped,
