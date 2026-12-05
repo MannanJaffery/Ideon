@@ -36,8 +36,11 @@ services/ui/.vite/
 *.pth
 models/
 
-# Local runtime data & traces
-data/
+# Local runtime data (KB sqlite/vector index) - committed exceptions: data/snapshots, jobs/finetune/data
+/data/*
+!/data/snapshots/
+**/data/kb/
+/services/*/data/
 traces/*.jsonl
 !traces/.gitkeep
 

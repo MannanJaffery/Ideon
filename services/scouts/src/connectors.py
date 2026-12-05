@@ -663,10 +663,18 @@ async def run_scout(source: str, query: str = "", limit: int = 20, **kwargs: Any
                 limit=limit,
                 kind="show",
                 before=kwargs.get("before"),
+                min_points=int(kwargs.get("min_points", 2)),
                 with_comments=int(kwargs.get("with_comments", 10)),
             )
         if canonical == "hn-ask":
-            return await scout_hackernews(client, limit=limit, kind="ask", before=kwargs.get("before"))
+            return await scout_hackernews(
+                client,
+                limit=limit,
+                kind="ask",
+                before=kwargs.get("before"),
+                min_points=int(kwargs.get("min_points", 2)),
+                with_comments=0,
+            )
         if canonical == "github":
             return await scout_github(
                 client,
