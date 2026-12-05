@@ -123,8 +123,15 @@ function InsufficientEvidencePanel({ verdict }: { verdict: Verdict }) {
   );
 }
 
+const THRESHOLD_LABELS: Record<string, string> = {
+  t_go: "GO at or above",
+  t_no: "NO-GO below",
+  floor: "Dimension floor (any score under it blocks GO)",
+};
+const thresholdLabel = (k: string) => THRESHOLD_LABELS[k] ?? titleCase(k);
+
 function ThresholdGauge({ score, thresholds }: { score: number; thresholds?: Record<string, number> }) {
-  const ticks = Object.entries(thresholds ?? {}).filter(([, v]) => typeof v === "number" && v > 0 && v <= 100);
+  const ticks = Object.entries(thresholds ?? {}).filter(([k, v]) => k !== "floor" && typeof v === "number" && v > 0 && v <= 100);
   return (
     <div className="space-y-1">
       <div className="relative h-3 rounded-full bg-slate-200" role="img" aria-label={`Weighted score ${score.toFixed(1)} out of 100`}>
@@ -132,7 +139,7 @@ function ThresholdGauge({ score, thresholds }: { score: number; thresholds?: Rec
         {ticks.map(([k, v]) => (
           <span
             key={k}
-            title={`${titleCase(k)}: ${v}`}
+            title={`${thresholdLabel(k)}: ${v}`}
             className="absolute -top-1 h-5 w-0.5 bg-slate-700"
             style={{ left: `${v}%` }}
           />
@@ -140,7 +147,7 @@ function ThresholdGauge({ score, thresholds }: { score: number; thresholds?: Rec
       </div>
       {ticks.length > 0 && (
         <p className="text-[11px] text-muted-foreground">
-          Ticks mark thresholds: {ticks.map(([k, v]) => `${titleCase(k)} ${v}`).join(" · ")}
+          Ticks: {ticks.map(([k, v]) => `${thresholdLabel(k)} ${v}`).join(" · ")}
         </p>
       )}
     </div>
@@ -330,7 +337,7 @@ export function VerdictCard({
                 <ul className="space-y-1.5" data-testid="thresholds">
                   {Object.entries(verdict.thresholds).map(([k, v]) => (
                     <li key={k} className="flex items-center justify-between gap-2 text-xs">
-                      <span>{titleCase(k)}</span>
+                      <span>{thresholdLabel(k)}</span>
                       <span className="font-mono">{v}</span>
                     </li>
                   ))}
