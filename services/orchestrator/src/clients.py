@@ -48,7 +48,14 @@ def new_client(timeout: float = 15.0) -> httpx.AsyncClient:
     return httpx.AsyncClient(timeout=timeout)
 
 
-async def request_json(method: str, url: str, *, json: Any = None, timeout: float = 15.0) -> tuple[Any, int]:
+async def request_json(
+    method: str,
+    url: str,
+    *,
+    json: Any = None,
+    timeout: float = 15.0,
+    headers: dict[str, str] | None = None,
+) -> tuple[Any, int]:
     """Call a service and return (parsed_json, latency_ms).
 
     Transport errors, timeouts and 5xx/429 raise (retryable) exceptions; other 4xx raise ServiceError.
@@ -57,7 +64,7 @@ async def request_json(method: str, url: str, *, json: Any = None, timeout: floa
     recording = _recording.get()
     try:
         async with new_client(timeout) as client:
-            resp = await client.request(method, url, json=json)
+            resp = await client.request(method, url, json=json, headers=headers)
     except httpx.HTTPError as exc:
         if recording is not None:
             recording.exchanges.append(

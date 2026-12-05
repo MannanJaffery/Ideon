@@ -40,10 +40,16 @@ def load_snapshot(user_id: str, idea_id: str) -> dict[str, Any]:
     return snap
 
 
-async def call_service(method: str, url: str, body: Any = None, timeout: float = 20.0) -> Any:
+async def call_service(
+    method: str,
+    url: str,
+    body: Any = None,
+    timeout: float = 20.0,
+    headers: dict[str, str] | None = None,
+) -> Any:
     """One-shot call (users are waiting): transient failures surface as 502."""
     try:
-        data, _ = await clients.request_json(method, url, json=body, timeout=timeout)
+        data, _ = await clients.request_json(method, url, json=body, timeout=timeout, headers=headers)
     except (RetryableStatus, ServiceError) as exc:
         raise HTTPException(status_code=502, detail=f"Downstream service error: {exc}") from exc
     except Exception as exc:
@@ -97,6 +103,7 @@ async def save_new_version(
             "cache": False,
         },
         timeout=10.0,
+        headers={"X-Internal-Token": settings.internal_token},
     )
     verdict = {**verdict, "version": stored["version"]}
     snap["verdict"] = verdict

@@ -305,6 +305,7 @@ async def persist_step(
             "cache": cache,
         },
         timeout=10.0,
+        headers={"X-Internal-Token": eng.cfg.internal_token},
     )
     return StepResult(
         {"idea_id": data["idea_id"], "version": data["version"]},

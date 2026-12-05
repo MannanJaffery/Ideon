@@ -142,6 +142,10 @@ class World:
         path = request.url.path
         body: Any = json.loads(request.content) if request.content else None
         self.calls.append((service, request.method, path, body))
+        if (service, path) == ("gateway", "/internal/persist") and request.headers.get(
+            "x-internal-token"
+        ) != settings.internal_token:
+            return httpx.Response(401, json={"detail": "bad internal token"})
         custom = self.overrides.get((service, request.method, path))
         if custom is not None:
             result = custom(request)
