@@ -21,8 +21,22 @@ from src.sanitiser import sanitise_text  # noqa: E402
 
 
 def test_behaviour_invalid_json_triggers_retry_and_fallback() -> None:
+    from ideon_schemas import DimensionName, DimensionScore
+
+    hosted = DimensionScore(
+        dimension=DimensionName.DEMAND_PAIN,
+        score=3.0,
+        confidence=0.7,
+        evidence_ids=["card_1#c0"],
+        reason="hosted fallback",
+        rubric_version="demand_pain@v3",
+        model="groq/llama-3.3-70b-versatile",
+    )
     client = TestClient(scorer_app)
-    with patch("services.scorer.src.main._local_lora_infer", return_value="{bad json"):
+    with (
+        patch("services.scorer.src.main._primary_infer", return_value="{bad json"),
+        patch("services.scorer.src.main._groq_score", new=AsyncMock(return_value=hosted)),
+    ):
         resp = client.post(
             "/score",
             json={
