@@ -1,22 +1,456 @@
 [
-  {"query": "kubernetes networkpolicy visualizer", "expected_card_id": "card_r01"},
-  {"query": "async code review bot solo developer", "expected_card_id": "card_r02"},
-  {"query": "slow csv export pandas memory", "expected_card_id": "card_r03"},
-  {"query": "invoice automation freelancer tax", "expected_card_id": "card_r04"},
-  {"query": "local llm fine tuning lora qlora", "expected_card_id": "card_r05"},
-  {"query": "accessibility audit chrome devtools", "expected_card_id": "card_r06"},
-  {"query": "postgres query plan analyzer", "expected_card_id": "card_r07"},
-  {"query": "student study planner spaced repetition", "expected_card_id": "card_r08"},
-  {"query": "github actions flaky test detector", "expected_card_id": "card_r09"},
-  {"query": "prompt injection firewall guardrail", "expected_card_id": "card_r10"},
-  {"query": "docker image vulnerability scanner trivy", "expected_card_id": "card_r11"},
-  {"query": "podcast transcript summarizer obsidian", "expected_card_id": "card_r12"},
-  {"query": "micro saas churn analytics stripe", "expected_card_id": "card_r13"},
-  {"query": "fastapi rate limiter redis middleware", "expected_card_id": "card_r14"},
-  {"query": "openapi schema diff breaking change", "expected_card_id": "card_r15"},
-  {"query": "resume bullet tailor job description", "expected_card_id": "card_r16"},
-  {"query": "terraform drift detection slack alert", "expected_card_id": "card_r17"},
-  {"query": "youtube chapter generator timestamps", "expected_card_id": "card_r18"},
-  {"query": "rag hybrid search reranking bm25", "expected_card_id": "card_r19"},
-  {"query": "jenkins pipeline log anomaly detector", "expected_card_id": "card_r20"}
+  {
+    "query": "software that automatically codes and submits medical claims for clinics",
+    "expected_card_ids": [
+      "card_14780e78"
+    ],
+    "expected_urls": [
+      "https://www.ycombinator.com/companies/taiga"
+    ],
+    "expected_names": [
+      "Taiga"
+    ],
+    "sources": [
+      "yc"
+    ]
+  },
+  {
+    "query": "monitor where my mobile app ranks in the app store across different countries",
+    "expected_card_ids": [
+      "card_55f68a84"
+    ],
+    "expected_urls": [
+      "https://www.producthunt.com/products/toplify/launches/toplify"
+    ],
+    "expected_names": [
+      "Toplify"
+    ],
+    "sources": [
+      "producthunt"
+    ]
+  },
+  {
+    "query": "payments infrastructure that keeps working if a payment processor gets shut down",
+    "expected_card_ids": [
+      "card_21c21397"
+    ],
+    "expected_urls": [
+      "https://www.producthunt.com/products/paymentkit/launches/paymentkit"
+    ],
+    "expected_names": [
+      "PaymentKit"
+    ],
+    "sources": [
+      "producthunt"
+    ]
+  },
+  {
+    "query": "request for a command like kubectl patch to modify resources in place",
+    "expected_card_ids": [
+      "card_29f1fc69"
+    ],
+    "expected_urls": [
+      "https://github.com/hashicorp/terraform-provider-kubernetes/issues/723"
+    ],
+    "expected_names": [
+      "Feature Request: equivalent of `kubectl patch`"
+    ],
+    "sources": [
+      "github"
+    ]
+  },
+  {
+    "query": "speed up java virtual machine performance",
+    "expected_card_ids": [
+      "card_8e427008"
+    ],
+    "expected_urls": [
+      "https://www.ycombinator.com/companies/fastjvm"
+    ],
+    "expected_names": [
+      "FastJVM"
+    ],
+    "sources": [
+      "yc"
+    ]
+  },
+  {
+    "query": "machine learning to predict pregnancy complications early",
+    "expected_card_ids": [
+      "card_1194bc94"
+    ],
+    "expected_urls": [
+      "https://www.ycombinator.com/companies/elythea"
+    ],
+    "expected_names": [
+      "Elythea"
+    ],
+    "sources": [
+      "yc"
+    ]
+  },
+  {
+    "query": "automatically generate construction blueprints from building plans",
+    "expected_card_ids": [
+      "card_27e163df"
+    ],
+    "expected_urls": [
+      "https://www.ycombinator.com/companies/pillarplus"
+    ],
+    "expected_names": [
+      "PillarPlus"
+    ],
+    "sources": [
+      "yc"
+    ]
+  },
+  {
+    "query": "e-commerce storefront platform for pharmacies in europe",
+    "expected_card_ids": [
+      "card_b4d4f3f1"
+    ],
+    "expected_urls": [
+      "https://www.ycombinator.com/companies/sanvivo"
+    ],
+    "expected_names": [
+      "Sanvivo"
+    ],
+    "sources": [
+      "yc"
+    ]
+  },
+  {
+    "query": "social bookmarking service to save and share collections of links",
+    "expected_card_ids": [
+      "card_5a95e639",
+      "card_1c156ae3"
+    ],
+    "expected_urls": [
+      "https://www.ycombinator.com/companies/kippt",
+      "https://news.ycombinator.com/item?id=50481768"
+    ],
+    "expected_names": [
+      "Kippt",
+      "Trovemarks – Turn your bookmarks into followable collections"
+    ],
+    "sources": [
+      "hackernews",
+      "yc"
+    ]
+  },
+  {
+    "query": "smartphone dashcam app recording gps and driving video",
+    "expected_card_ids": [
+      "card_d42c06a8"
+    ],
+    "expected_urls": [
+      "https://www.ycombinator.com/companies/weel"
+    ],
+    "expected_names": [
+      "Weel"
+    ],
+    "sources": [
+      "yc"
+    ]
+  },
+  {
+    "query": "self-hosted collection of web utilities with no ads or tracking",
+    "expected_card_ids": [
+      "card_2e1a621c"
+    ],
+    "expected_urls": [
+      "https://github.com/iib0011/omni-tools"
+    ],
+    "expected_names": [
+      "iib0011/omni-tools"
+    ],
+    "sources": [
+      "github"
+    ]
+  },
+  {
+    "query": "command line tool to automate testflight builds and app store submissions",
+    "expected_card_ids": [
+      "card_44e2e158"
+    ],
+    "expected_urls": [
+      "https://github.com/rorkai/App-Store-Connect-CLI"
+    ],
+    "expected_names": [
+      "rorkai/App-Store-Connect-CLI"
+    ],
+    "sources": [
+      "github"
+    ]
+  },
+  {
+    "query": "my employer forced mdm on laptops and removed linux workstations",
+    "expected_card_ids": [
+      "card_22855b7c"
+    ],
+    "expected_urls": [
+      "https://news.ycombinator.com/item?id=50220301"
+    ],
+    "expected_names": [
+      "Linux at work revoked due to MDM, how to fight?"
+    ],
+    "sources": [
+      "hackernews"
+    ]
+  },
+  {
+    "query": "how to get non technical relatives to join a self hosted matrix or xmpp chat server",
+    "expected_card_ids": [
+      "card_d1dbf862"
+    ],
+    "expected_urls": [
+      "https://news.ycombinator.com/item?id=50405250"
+    ],
+    "expected_names": [
+      "How did you convince family and friends to join your XMPP/Ma"
+    ],
+    "sources": [
+      "hackernews"
+    ]
+  },
+  {
+    "query": "which television respects my privacy without tracking",
+    "expected_card_ids": [
+      "card_53519d2c"
+    ],
+    "expected_urls": [
+      "https://news.ycombinator.com/item?id=50328896"
+    ],
+    "expected_names": [
+      "Which TV do you recommend for privacy?"
+    ],
+    "sources": [
+      "hackernews"
+    ]
+  },
+  {
+    "query": "interactive 3d rubik's cube running in the browser",
+    "expected_card_ids": [
+      "card_8e7fb071"
+    ],
+    "expected_urls": [
+      "https://news.ycombinator.com/item?id=50607087"
+    ],
+    "expected_names": [
+      "Interactive Rubik's Cube in the browser – one-shot DeepSeek "
+    ],
+    "sources": [
+      "hackernews"
+    ]
+  },
+  {
+    "query": "interactive explainer of how deep the riemann hypothesis is",
+    "expected_card_ids": [
+      "card_78108bcb"
+    ],
+    "expected_urls": [
+      "https://news.ycombinator.com/item?id=50582329"
+    ],
+    "expected_names": [
+      "How deep is the Riemann hypothesis? An interactive explainer"
+    ],
+    "sources": [
+      "hackernews"
+    ]
+  },
+  {
+    "query": "macos launcher for throwaway disposable tools",
+    "expected_card_ids": [
+      "card_b079dea4"
+    ],
+    "expected_urls": [
+      "https://news.ycombinator.com/item?id=50560882"
+    ],
+    "expected_names": [
+      "Openspot – macOS launcher for disposable tools"
+    ],
+    "sources": [
+      "hackernews"
+    ]
+  },
+  {
+    "query": "retro game about rockstars and ferrets inspired by the commodore 64",
+    "expected_card_ids": [
+      "card_d9659114"
+    ],
+    "expected_urls": [
+      "https://news.ycombinator.com/item?id=50713246"
+    ],
+    "expected_names": [
+      "I made a game. It's about rockstars and ferrets"
+    ],
+    "sources": [
+      "hackernews"
+    ]
+  },
+  {
+    "query": "online therapy platform for spanish speaking patients",
+    "expected_card_ids": [
+      "card_2350e8a3"
+    ],
+    "expected_urls": [
+      "https://www.ycombinator.com/companies/terapify"
+    ],
+    "expected_names": [
+      "Terapify"
+    ],
+    "sources": [
+      "yc"
+    ]
+  },
+  {
+    "query": "treasury management to put idle company cash to work in latin america",
+    "expected_card_ids": [
+      "card_40e9281f"
+    ],
+    "expected_urls": [
+      "https://www.ycombinator.com/companies/levo"
+    ],
+    "expected_names": [
+      "Levo"
+    ],
+    "sources": [
+      "yc"
+    ]
+  },
+  {
+    "query": "ai supply chain planning for consumer packaged goods brands",
+    "expected_card_ids": [
+      "card_ff15797b"
+    ],
+    "expected_urls": [
+      "https://www.ycombinator.com/companies/spherecast"
+    ],
+    "expected_names": [
+      "Spherecast"
+    ],
+    "sources": [
+      "yc"
+    ]
+  },
+  {
+    "query": "agentic ai to manage patents and trademarks for companies",
+    "expected_card_ids": [
+      "card_1ba7e778"
+    ],
+    "expected_urls": [
+      "https://www.ycombinator.com/companies/stilta"
+    ],
+    "expected_names": [
+      "Stilta"
+    ],
+    "sources": [
+      "yc"
+    ]
+  },
+  {
+    "query": "partnership and affiliate referral program management platform",
+    "expected_card_ids": [
+      "card_b0162407"
+    ],
+    "expected_urls": [
+      "https://www.ycombinator.com/companies/partnerstack"
+    ],
+    "expected_names": [
+      "PartnerStack"
+    ],
+    "sources": [
+      "yc"
+    ]
+  },
+  {
+    "query": "overnight bank versus books reconciliation for small businesses",
+    "expected_card_ids": [
+      "card_2339a0b0"
+    ],
+    "expected_urls": [
+      "https://news.ycombinator.com/item?id=50476238"
+    ],
+    "expected_names": [
+      "TreasuryFlow, an overnight bank-vs-books check for small bus"
+    ],
+    "sources": [
+      "hackernews"
+    ]
+  },
+  {
+    "query": "pharmacist designed open protocol for ordering from suppliers using agent to agent",
+    "expected_card_ids": [
+      "card_657f3745"
+    ],
+    "expected_urls": [
+      "https://news.ycombinator.com/item?id=50478543"
+    ],
+    "expected_names": [
+      "PharmA2A, an open protocol for pharmacy-to-supplier orders o"
+    ],
+    "sources": [
+      "hackernews"
+    ]
+  },
+  {
+    "query": "ai physical therapy coaching for athletes",
+    "expected_card_ids": [
+      "card_a2a3ae65"
+    ],
+    "expected_urls": [
+      "https://www.ycombinator.com/companies/adapted"
+    ],
+    "expected_names": [
+      "Adapted"
+    ],
+    "sources": [
+      "yc"
+    ]
+  },
+  {
+    "query": "beginner asking which ai security scanner to use on repositories",
+    "expected_card_ids": [
+      "card_cc4b66cb"
+    ],
+    "expected_urls": [
+      "https://news.ycombinator.com/item?id=50196829"
+    ],
+    "expected_names": [
+      "Which AI Security tool do you use and why for your repositor"
+    ],
+    "sources": [
+      "hackernews"
+    ]
+  },
+  {
+    "query": "managing ai agent context across multiple clients and projects",
+    "expected_card_ids": [
+      "card_8b83b02e"
+    ],
+    "expected_urls": [
+      "https://news.ycombinator.com/item?id=50403153"
+    ],
+    "expected_names": [
+      "How do you manage your AI agents' context across clients and"
+    ],
+    "sources": [
+      "hackernews"
+    ]
+  },
+  {
+    "query": "telemedicine and online pharmacy for dermatology in india",
+    "expected_card_ids": [
+      "card_d984d13e"
+    ],
+    "expected_urls": [
+      "https://www.ycombinator.com/companies/clinikally"
+    ],
+    "expected_names": [
+      "Clinikally"
+    ],
+    "sources": [
+      "yc"
+    ]
+  }
 ]

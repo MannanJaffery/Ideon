@@ -1,4 +1,4 @@
-"""Retrieval quality gate: Recall@5 >= 0.80 on 20 hand-written queries."""
+"""Fast toy-corpus retrieval gate: Recall@5 >= 0.80 on 20 hand-written queries (20-card corpus)."""
 
 from __future__ import annotations
 
@@ -55,7 +55,7 @@ def test_retrieval_recall_at_5_gate() -> None:
     ]
     store.ingest_cards(cards)
 
-    queries_path = Path(__file__).resolve().parent / "queries.json"
+    queries_path = Path(__file__).resolve().parent / "toy_queries.json"
     queries = json.loads(queries_path.read_text(encoding="utf-8"))
     assert len(queries) >= 20
 

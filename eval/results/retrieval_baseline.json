@@ -1,0 +1,33 @@
+{
+  "generated_at": "2026-12-05T10:15:14.843646+00:00",
+  "generated_by": "python -m eval.retrieval.snapshot_eval",
+  "snapshot": {
+    "path": "data/snapshots/cards.jsonl",
+    "sha256": "94659c4236ac751efe4496a530d6a63f4223cf6f0cc5e52775b695bd16317620"
+  },
+  "queries_sha256": "846e44a71e11aa5bc244402a58a7dfaa76d430da9858c65758e3a9987e6950b9",
+  "gate": {
+    "config": "hashed+bm25+lexical",
+    "metric": "recall_at_5",
+    "tolerance": 0.02
+  },
+  "configs": {
+    "hashed+bm25+lexical": {
+      "recall_at_5": 0.9,
+      "mrr_at_5": 0.8111,
+      "n_queries": 30,
+      "misses": [
+        "speed up java virtual machine performance",
+        "agentic ai to manage patents and trademarks for companies",
+        "partnership and affiliate referral program management platform"
+      ],
+      "embedder": "hashed-bow-256",
+      "reranker": "lexical-fusion",
+      "n_cards": 2740
+    },
+    "fastembed": {
+      "status": "not_measured",
+      "reason": "ValueError: Could not load model BAAI/bge-small-en-v1.5 from any source."
+    }
+  }
+}
