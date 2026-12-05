@@ -244,3 +244,19 @@ def test_acronyms_and_generic_terms_are_not_products() -> None:
         "I tried some existing tools that address flaky tests across reruns.",
     )
     assert detect_duplicate(FLAKY_IDEA, [json_quote])["duplicate_product"] is None
+
+
+def test_product_listing_with_strong_feature_overlap_is_a_duplicate_without_incumbent_cue() -> None:
+    idea = "A tool that tests AI agents across workflows, tools and actions for agent assurance teams"
+    listing = EvidenceItem(
+        evidence_id="card_9#c0",
+        card_id="card_9",
+        quote="Rook for Agent Assurance. Test your AI agents across workflows, tools and actions.",
+        source="producthunt",
+        url="https://x/9",
+    )
+    assert detect_duplicate(idea, [listing]) == {"duplicate_product": "Rook", "evidence_ids": ["card_9#c0"]}
+    off_topic = "A recipe sharing community for cooks"
+    assert detect_duplicate(off_topic, [listing])["duplicate_product"] is None
+    hn = listing.model_copy(update={"source": "hackernews"})  # a forum post is not a product listing
+    assert detect_duplicate(idea, [hn])["duplicate_product"] is None

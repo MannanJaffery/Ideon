@@ -45,6 +45,10 @@ GENERIC_TERMS = frozenset(
     "json yaml xml html css http https sql api url cli sdk ai llm gpt python javascript typescript "
     "linux windows macos android ios docker kubernetes github gitlab".split()
 )
+LISTING_SOURCES = frozenset({"producthunt", "yc", "github"})
+_LISTING_NAME = re.compile(
+    r"^\W*([A-Z][A-Za-z0-9+-]{2,}(?: [A-Z][A-Za-z0-9+-]{2,})?)(?= for |: | - |\. | is )"
+)
 # Conservative thresholds when no LLM judge is available; the judge sees the looser candidate set.
 DUP_MIN_SHARED, DUP_MIN_RATIO = 3, 0.35
 DUP_CAND_SHARED, DUP_CAND_RATIO = 2, 0.25
@@ -132,18 +136,26 @@ def duplicate_candidates(
     idea_tokens = _terms(idea_text)
     out: list[tuple[str, EvidenceItem, int]] = []
     for ev in evidence:
-        if not any(cue in ev.quote.lower() for cue in INCUMBENT_CUES):
-            continue
+        cued = any(cue in ev.quote.lower() for cue in INCUMBENT_CUES)
         names = [
             n
             for n in product_names(ev.quote)
             if n.lower() not in COMPANY_NAMES | GENERIC_TERMS
             and not n.isupper()  # JSON, SQL, ... not products
         ]
+        extra_shared, extra_ratio = 0, 0.0
+        if not cued:
+            # A product listing (Product Hunt / YC / GitHub) is itself an existing product: it needs no
+            # "alternative" cue but must overlap the idea's core features more strongly.
+            lead = _LISTING_NAME.match(ev.quote.strip()) if ev.source in LISTING_SOURCES else None
+            if lead is None or lead.group(1).lower() in COMPANY_NAMES | GENERIC_TERMS:
+                continue
+            names, extra_shared, extra_ratio = [lead.group(1)], 1, 0.15
         if not names:
             continue
         shared = len(idea_tokens & (_terms(ev.quote) - _terms(" ".join(names))))
-        if shared >= min_shared and shared / max(min(len(idea_tokens), 8), 1) >= min_ratio:
+        ratio = shared / max(min(len(idea_tokens), 8), 1)
+        if shared >= min_shared + extra_shared and ratio >= min_ratio + extra_ratio:
             out.append((names[0], ev, shared))
     return sorted(out, key=lambda c: -c[2])
 
