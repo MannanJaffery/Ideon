@@ -52,6 +52,7 @@ class IdeaVersionRow(Base):
     idea_id: Mapped[str] = mapped_column(String(64), ForeignKey("ideas.id"), index=True)
     version: Mapped[int] = mapped_column(Integer, default=1)
     text: Mapped[str] = mapped_column(Text)
+    change: Mapped[str | None] = mapped_column(String(500), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
 
 

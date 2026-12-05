@@ -32,6 +32,7 @@ class GatewaySettings:
     agentops_url: str = field(default_factory=lambda: _env("AGENTOPS_URL", "http://localhost:8007"))
     scouts_url: str = field(default_factory=lambda: _env("SCOUTS_URL", "http://localhost:8008"))
     rate_limit_rpm: int = field(default_factory=lambda: int(_env("GATEWAY_RATE_LIMIT_RPM", "120")))
+    auth_rate_limit_rpm: int = field(default_factory=lambda: int(_env("GATEWAY_AUTH_RATE_LIMIT_RPM", "30")))
     # Shared secret used by the orchestrator when it reports finished runs back to the gateway.
     internal_token: str = field(default_factory=lambda: _env("INTERNAL_TOKEN", "dev-internal-token"))
 

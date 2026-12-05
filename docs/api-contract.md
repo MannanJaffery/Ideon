@@ -35,7 +35,7 @@ Niche = {name,size,trend_slope,trend_status(rising|flat|saturated),monthly_serie
 ## Ideas
 - GET /ideas -> [{id,title,source(own|generated),created_at,latest_version,latest_verdict?:Verdict}]
 - GET /ideas/{id}/versions -> [{version,text,created_at,verdict:Verdict|null,change?:string}]
-- GET /compare?a=&b= -> {idea_a:{id,title,version,verdict}, idea_b:{...}, dimensions:[{dimension,a,b,delta}]}
+- GET /compare?a=&b= -> {idea_a:{id,title,version,verdict}, idea_b:{...}, dimensions:[{dimension,a,b,delta}]}  (delta = b - a; a/b/delta null when a side has no score)
 - POST /ideas/{id}/challenge {claim_text,dimension} -> {outcome:"defended"|"removed", supported:boolean, reason, verified_evidence_ids[], verdict:Verdict}  (removed => new version with penalty)
 - POST /ideas/{id}/whatif {change,dimension,delta} -> {verdict:Verdict}  (new version N+1, persisted)
 

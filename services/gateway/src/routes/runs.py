@@ -8,33 +8,62 @@ from typing import Any
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
-from ideon_schemas import VerdictResult
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
 from ..cache import cache
 from ..config import settings
-from ..db import ApprovalRow, get_db
-from ..repositories.idea_repo import IdeaRepository
+from ..db import ApprovalRow, IdeaRow, get_db
 from ..repositories.run_repo import RunRepository
 from ..repositories.user_repo import UserRepository
 from ..services.auth_service import get_current_user_id, get_stream_user_id
+from ..services.persistence import cache_validate_result, persist_result, verdict_cache_key
+from ..services.validation import ID_RX, clean_text
 
 router = APIRouter(tags=["runs"])
 
 
 class DiscoverRequest(BaseModel):
-    niche_wish: str = Field(default="", max_length=500)
+    niche_wish: str = Field(default="", max_length=300)
+
+    @field_validator("niche_wish")
+    @classmethod
+    def _clean(cls, v: str) -> str:
+        return clean_text(v)
 
 
 class ValidateRequest(BaseModel):
-    idea_id: str | None = None
+    idea_id: str | None = Field(default=None, pattern=ID_RX.pattern)
     title: str = Field(..., min_length=2, max_length=200)
     idea_text: str = Field(..., min_length=10, max_length=5000)
+
+    @field_validator("title")
+    @classmethod
+    def _clean_title(cls, v: str) -> str:
+        cleaned = clean_text(v)
+        if len(cleaned) < 2:
+            raise ValueError("title must contain at least 2 visible characters")
+        return cleaned
+
+    @field_validator("idea_text")
+    @classmethod
+    def _clean_text(cls, v: str) -> str:
+        cleaned = clean_text(v, multiline=True)
+        if len(cleaned) < 10:
+            raise ValueError("idea_text must contain at least 10 visible characters")
+        return cleaned
 
 
 class AnswerRequest(BaseModel):
     answer: str = Field(..., min_length=1, max_length=2000)
+
+    @field_validator("answer")
+    @classmethod
+    def _clean(cls, v: str) -> str:
+        cleaned = clean_text(v, multiline=True)
+        if not cleaned:
+            raise ValueError("answer must not be blank")
+        return cleaned
 
 
 class ApproveRequest(BaseModel):
@@ -45,6 +74,12 @@ def _require_owner(db: Session, run_id: str, user_id: str) -> None:
     """404 (not 403) when the run is unknown or belongs to someone else."""
     if RunRepository(db).owner_of(run_id) != user_id:
         raise HTTPException(status_code=404, detail="Run not found")
+
+
+def _idea_available(db: Session, idea_id: str, user_id: str) -> bool:
+    """True when the idea does not exist yet or is owned by ``user_id``."""
+    row = db.get(IdeaRow, idea_id)
+    return row is None or row.user_id == user_id
 
 
 async def _orchestrator(
@@ -82,6 +117,11 @@ async def start_discover(
         "/discover",
         json={"run_id": run_id, "profile": profile.model_dump(mode="json"), "niche_wish": req.niche_wish},
     )
+    result = data.get("result") or {}
+    for idea in result.get("ideas", []):
+        verdict = idea.get("verdict")
+        if verdict:
+            idea["verdict"] = persist_result(db, user_id, idea["title"], idea["text"], "generated", verdict)
     return data  # type: ignore[no-any-return]
 
 
@@ -95,10 +135,18 @@ async def start_validate(
     if profile is None:
         raise HTTPException(status_code=404, detail="Profile not found")
 
-    cache_key = cache.build_verdict_key(req.idea_text, profile.profile_version, "r1", "m11@v1")
+    if req.idea_id and not _idea_available(db, req.idea_id, user_id):
+        raise HTTPException(status_code=404, detail="Idea not found")
+
+    cache_key = await verdict_cache_key(user_id, req.idea_text, profile.profile_version)
     cached, hit = cache.get_json(cache_key)
     if hit and cached is not None:
-        return {"run_id": cached.get("run_id", "cached"), "cache_hit": True, "result": cached}
+        return {
+            "run_id": cached.get("run_id", "cached"),
+            "status": "completed",
+            "cache_hit": True,
+            "result": cached,
+        }
 
     run_id = f"run_{uuid.uuid4().hex[:10]}"
     idea_id = req.idea_id or f"idea_{uuid.uuid4().hex[:8]}"
@@ -116,15 +164,8 @@ async def start_validate(
     )
     data["cache_hit"] = False
     if data.get("result"):
-        verdict_obj = VerdictResult.model_validate(data["result"])
-        IdeaRepository(db).save_idea_verdict(
-            user_id=user_id,
-            title=req.title,
-            idea_text=req.idea_text,
-            source="own",
-            verdict=verdict_obj,
-        )
-        cache.set_json(cache_key, data["result"])
+        data["result"] = persist_result(db, user_id, req.title, req.idea_text, "own", data["result"])
+        await cache_validate_result(db, user_id, req.idea_text, data["result"])
     return data  # type: ignore[no-any-return]
 
 

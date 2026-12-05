@@ -43,9 +43,9 @@ def test_ideas_and_compare_are_owner_scoped(client: TestClient) -> None:
     params = {"a": "idea_a", "b": "idea_b"}
     assert client.get("/compare", params=params, headers=alice).status_code == 200
     assert client.get("/compare", params=params, headers=bob).status_code == 404
-    body = {"claim_text": "x", "dimension": "demand_pain"}
+    body = {"claim_text": "demand claim text", "dimension": "demand_pain"}
     assert client.post("/ideas/idea_a/challenge", json=body, headers=bob).status_code == 404
-    wi = {"change": "x", "dimension": "demand_pain", "delta": 1.0}
+    wi = {"change": "add feature", "dimension": "demand_pain", "delta": 1.0}
     assert client.post("/ideas/idea_a/whatif", json=wi, headers=bob).status_code == 404
     assert client.get("/ideas/idea_a/versions").status_code == 401
 

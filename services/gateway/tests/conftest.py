@@ -11,11 +11,17 @@ import pytest
 from fastapi.testclient import TestClient
 
 from services.gateway.src import db as db_module
+from services.gateway.src.config import settings
 from services.gateway.src.main import app
+from services.gateway.src.ratelimit import RateLimiter
+from services.gateway.src.services import versions
 
 
 @pytest.fixture()
-def client(tmp_path: Path) -> Iterator[TestClient]:
+def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
+    monkeypatch.setattr(settings, "database_url", f"sqlite:///{tmp_path / 'gw.db'}")
+    app.state.rate_limiter = RateLimiter()  # memory only, fresh counters per test
+    versions.reset_cache()
     factory = db_module.make_session_factory(f"sqlite:///{tmp_path / 'gw.db'}")
 
     def _get_db() -> Iterator[Any]:
