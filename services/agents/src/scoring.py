@@ -151,8 +151,13 @@ async def score_all(
     evidence: list[EvidenceItem],
     estimated_hours: float,
     niches: list[dict[str, Any]] | None,
+    dimensions: list[DimensionName] | None = None,
 ) -> dict[str, Any]:
-    """Run the five scorer groups in parallel; returns scores in canonical dimension order."""
+    """Run the scorer groups in parallel; returns scores in canonical dimension order.
+
+    ``dimensions`` limits scoring to the groups that contain those dimensions (what-if re-runs only the
+    affected scorers); every dimension of a selected group is re-scored.
+    """
     if niches is None:
         niches = await fetch_niches()
     features = compute_features(
@@ -162,13 +167,15 @@ async def score_all(
         estimated_hours=estimated_hours,
         niches=niches,
     )
+    wanted = set(dimensions) if dimensions else set(DimensionName)
+    selected = [g for g, dims in GROUPS.items() if wanted & set(dims)]
     async with scorer_client() as client:
         grouped = await asyncio.gather(
-            *(score_group(client, g, idea_text, evidence, features[g]) for g in GROUPS)
+            *(score_group(client, g, idea_text, evidence, features[g]) for g in selected)
         )
     results = [pair for group in grouped for pair in group]
     by_dim = {score.dimension: score for score, _ in results}
-    scores = [by_dim[d] for d in DimensionName]
+    scores = [by_dim[d] for d in DimensionName if d in by_dim]
     calls = [call for _, call in results]
     return {
         "scores": [s.model_dump(mode="json") for s in scores],

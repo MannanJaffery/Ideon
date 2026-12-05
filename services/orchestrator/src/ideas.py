@@ -9,8 +9,11 @@ from pydantic import BaseModel, Field
 
 from . import clients
 from .config import settings
+from .models import Call
+from .pipeline import agent_calls, usage_fields
 from .retry import RetryableStatus, ServiceError
 from .runtime import get_engine
+from .state import RunState
 
 router = APIRouter(tags=["ideas"])
 
@@ -164,23 +167,127 @@ async def challenge_idea(idea_id: str, payload: ChallengePayload) -> dict[str, A
     }
 
 
+CHANGE_SEP = chr(10) * 2 + "Change applied: "
+GROUP_OF = {
+    "competition": ("competition", "differentiation"),
+    "differentiation": ("competition", "differentiation"),
+}
+
+
 @router.post("/ideas/{idea_id}/whatif")
 async def apply_whatif(idea_id: str, payload: WhatIfPayload) -> dict[str, Any]:
+    """Apply a change to the idea: re-run the affected scorer(s) with the change, then M11 -> version N+1.
+
+    The change text is appended to the idea (it becomes part of version N+1's text); only the scorer group
+    of ``dimension`` is re-scored (feasibility also re-estimates build hours). ``delta`` is the improvement
+    the student hopes for: the new score is whatever the scorer says, and both are reported.
+    """
+    eng = get_engine()
     snap = load_snapshot(payload.user_id, idea_id)
-    scores = []
-    for s in snap["scores"]:
-        sc = dict(s)
-        if sc["dimension"] == payload.dimension:
-            sc["score"] = max(0.0, min(5.0, round(sc["score"] + payload.delta, 2)))
-        scores.append(sc)
+    rail = await call_service(
+        "POST",
+        f"{settings.agents_url}/rail",
+        {"texts": {"change": payload.change}, "lists": {}},
+        timeout=10.0,
+    )
+    if rail["blocked"]:
+        raise HTTPException(status_code=400, detail="Change blocked by the injection guardrail")
+    change = rail["texts"]["change"]
+
+    new_text = snap["idea_text"] + CHANGE_SEP + change
+    dims = list(GROUP_OF.get(payload.dimension, (payload.dimension,)))
+    profile = snap["profile"]
+    transient = RunState(
+        run_id=f"{snap['run_id']}:whatif:{snap['verdict']['version'] + 1}",
+        workflow="validate",
+        user_id=payload.user_id,
+    )
+
+    hours = float(snap["estimated_hours"])
+    estimate = snap.get("estimate")
+    if payload.dimension == "feasibility":
+        est_data = await call_service(
+            "POST",
+            f"{settings.agents_url}/estimate",
+            {"idea_text": new_text, "profile": profile},
+            timeout=40.0,
+        )
+        estimate = est_data["estimate"]
+        hours = float(estimate["estimated_hours"])
+        for call in agent_calls(est_data, "/estimate", 0):
+            eng.record_call(transient, "estimate", call)
+
+    scoring_inputs = {
+        "context": new_text,
+        "profile": profile,
+        "evidence": [e["evidence_id"] for e in snap["evidence"]],
+        "hours": hours,
+        "dimensions": dims,
+    }
+    cache_key = eng.step_key("whatif_scorers", scoring_inputs)
+    cached = eng.store.cache_get(cache_key)
+    if cached is not None:
+        rescored = cached["output"]
+    else:
+        scored = await call_service(
+            "POST",
+            f"{settings.agents_url}/score-all",
+            {
+                "idea_text": new_text,
+                "profile": profile,
+                "evidence": snap["evidence"],
+                "estimated_hours": hours,
+                "dimensions": dims,
+            },
+            timeout=60.0,
+        )
+        rescored = scored["scores"]
+        eng.record_call(
+            transient,
+            "scorers",
+            Call(
+                "llm_call",
+                "validation_scorers",
+                f"What-if re-scored {', '.join(dims)}",
+                tool="agents.score_all",
+                latency_ms=0,
+                **usage_fields(scored.get("usage", {})),
+            ),
+        )
+        if not any(s.get("abstained") for s in rescored):
+            eng.store.cache_set(cache_key, {"output": rescored}, ttl=6 * 3600)
+
+    by_dim = {s["dimension"]: s for s in rescored}
+    before = {s["dimension"]: s["score"] for s in snap["scores"]}
+    scores = [by_dim.get(s["dimension"], s) for s in snap["scores"]]
     new_verdict = await call_service(
         "POST",
         f"{settings.verdict_url}/verdict",
-        verdict_payload(snap, idea_id, scores, accepted_objections=snap.get("objections", [])),
+        verdict_payload(
+            snap,
+            idea_id,
+            scores,
+            accepted_objections=snap.get("objections", []),
+            estimated_hours=hours,
+        ),
         timeout=15.0,
     )
-    snap["scores"] = scores
-    new_verdict = await save_new_version(
-        payload.user_id, idea_id, snap, new_verdict, f"What-if: {payload.change}"
-    )
-    return {"verdict": new_verdict}
+    snap.update({"scores": scores, "idea_text": new_text, "estimated_hours": hours, "estimate": estimate})
+    new_verdict = await save_new_version(payload.user_id, idea_id, snap, new_verdict, f"What-if: {change}")
+    await eng.drain()
+    after = by_dim.get(payload.dimension, {}).get("score", before.get(payload.dimension, 0.0))
+    return {
+        "verdict": new_verdict,
+        "rescored": [
+            {
+                "dimension": d,
+                "before": before.get(d),
+                "after": by_dim[d]["score"],
+                "abstained": by_dim[d]["abstained"],
+            }
+            for d in dims
+            if d in by_dim
+        ],
+        "requested_delta": payload.delta,
+        "achieved_delta": round(float(after) - float(before.get(payload.dimension, 0.0)), 2),
+    }

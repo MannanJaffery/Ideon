@@ -10,6 +10,7 @@ from ideon_schemas import (
     ClaimCheckItem,
     ClaimCheckRequest,
     ClaimCheckResponse,
+    DimensionName,
     EvidenceItem,
     StudentProfile,
 )
@@ -45,6 +46,7 @@ class ScoreAllRequest(BaseModel):
     evidence: list[EvidenceItem]
     estimated_hours: float = Field(default=80.0, gt=0, le=10000)
     niches: list[dict[str, Any]] | None = None
+    dimensions: list[DimensionName] | None = None
 
 
 class CheckWithPoolRequest(BaseModel):
@@ -169,4 +171,6 @@ async def score_all_dimensions(req: ScoreAllRequest) -> dict[str, Any]:
     """M9: five scorer groups in parallel with features computed from evidence, niches and the profile."""
     _guard(req.idea_text, "idea_text")
     evidence = [e.model_copy(update={"quote": sanitize_untrusted(e.quote)[0]}) for e in req.evidence]
-    return await score_all(req.idea_text, req.profile, evidence, req.estimated_hours, req.niches)
+    return await score_all(
+        req.idea_text, req.profile, evidence, req.estimated_hours, req.niches, req.dimensions
+    )

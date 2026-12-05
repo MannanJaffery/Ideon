@@ -284,3 +284,14 @@ def test_score_all_endpoint_shape(monkeypatch: pytest.MonkeyPatch, scorer: Score
     assert set(data) == {"scores", "features", "calls", "errors", "usage"}
     assert len(data["scores"]) == 6
     assert client.post("/score-all", json={"idea_text": IDEA}).status_code == 422
+
+
+async def test_dimension_subset_scores_only_the_affected_groups(scorer: ScorerMock) -> None:
+    out = await run_all(dimensions=[DimensionName.RISK])
+    assert [s["dimension"] for s in out["scores"]] == ["risk"]
+    assert [r["dimension"] for r in scorer.requests] == ["risk"]
+
+    scorer.requests.clear()
+    pair = await run_all(dimensions=[DimensionName.DIFFERENTIATION])  # shares a group with competition
+    assert [s["dimension"] for s in pair["scores"]] == ["competition", "differentiation"]
+    assert sorted(r["dimension"] for r in scorer.requests) == ["competition", "differentiation"]
