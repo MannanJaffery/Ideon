@@ -44,6 +44,7 @@ STATS: dict[str, int] = {
 
 _CACHE: dict[str, tuple[Any, dict[str, Any]]] = {}
 _SEM: dict[int, asyncio.Semaphore] = {}
+_COOLDOWN: dict[str, float] = {}  # model -> monotonic time until which it is rate limited
 
 
 class LLMUnavailable(Exception):
@@ -159,7 +160,7 @@ def _retry_after(resp: httpx.Response, attempt: int) -> float:
         wait = float(resp.headers.get("retry-after", ""))
     except ValueError:
         wait = 2.0 * (2**attempt)
-    return max(0.0, min(wait, MAX_RETRY_AFTER_S))
+    return max(0.0, wait)
 
 
 async def _post(key: str, payload: dict[str, Any]) -> httpx.Response:
@@ -178,7 +179,11 @@ async def _post(key: str, payload: dict[str, Any]) -> httpx.Response:
         if resp.status_code != 429 or attempt == MAX_429_RETRIES:
             return resp
         STATS["rate_limited"] += 1
-        await asyncio.sleep(_retry_after(resp, attempt))
+        wait = _retry_after(resp, attempt)
+        if wait > MAX_RETRY_AFTER_S:  # e.g. daily quota: do not block, let the caller use another model
+            _COOLDOWN[str(payload.get("model"))] = time.monotonic() + wait
+            return resp
+        await asyncio.sleep(wait)
     assert resp is not None  # pragma: no cover
     return resp
 
@@ -247,6 +252,9 @@ async def chat_json(
         cached, meta = _CACHE[cache_key]
         return cached.model_copy(deep=True), AgentCall(agent=agent, model=meta["model"], message="cache hit")
     models = [primary] + ([fallback_model_name()] if fallback_model_name() != primary else [])
+    now = time.monotonic()
+    ready = [m for m in models if _COOLDOWN.get(m, 0.0) <= now]
+    models = ready or models  # every model cooling down: still try (the provider may have recovered)
     messages: list[dict[str, str]] = [
         {"role": "system", "content": system},
         {"role": "user", "content": user},

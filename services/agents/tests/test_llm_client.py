@@ -90,3 +90,18 @@ async def test_total_failure_raises_unavailable(groq: GroqMock) -> None:
     groq.responder = lambda body: httpx.Response(500, json={})
     with pytest.raises(llm.LLMUnavailable):
         await _ask()
+
+
+async def test_long_retry_after_does_not_block_and_cools_model_down(groq: GroqMock) -> None:
+    llm._COOLDOWN.clear()
+    groq.responder = lambda body: (
+        httpx.Response(429, headers={"retry-after": "252"}, json={"error": "TPD"})
+        if body["model"] == "openai/gpt-oss-120b"
+        else completion({"answer": "20b"})
+    )
+    out, call = await _ask()
+    assert out.answer == "20b" and call.model == "openai/gpt-oss-20b"
+    n = len(groq.requests)
+    await _ask()  # the exhausted model is skipped while cooling down
+    assert all(r["model"] == "openai/gpt-oss-20b" for r in groq.requests[n:])
+    llm._COOLDOWN.clear()
