@@ -212,3 +212,17 @@ async def test_challenge_when_history_persistence_fails_returns_502_and_keeps_sn
 
 def test_fixture_quotes_support_the_defended_claim() -> None:
     assert "alternative tool for flaky tests" in QUOTES[1]
+
+
+async def test_challenge_of_score_backed_by_off_topic_evidence_is_removed(
+    engine: Engine, world: World
+) -> None:
+    idea_id = await completed_run(engine, world)
+    quote = world.evidence[1]["quote"]
+    reason = (
+        "Heuristic baseline: 0 effective sources on 1 platforms; keyword overlap 0.00. "
+        f'Evidence: "{quote}" (key terms: none shared with the idea)'
+    )
+    async with api() as client:
+        data = (await client.post(f"/ideas/{idea_id}/challenge", json=body(reason))).json()
+    assert data["outcome"] == "removed" and "no key terms" in data["reason"]

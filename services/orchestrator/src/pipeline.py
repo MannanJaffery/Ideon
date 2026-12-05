@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 from typing import Any
 
@@ -78,18 +79,45 @@ async def rail_check(
     )
 
 
+_TERM = re.compile(r"[a-z0-9][a-z0-9+#]{3,}")
+
+
+def relevant_evidence(
+    evidence: list[dict[str, Any]], idea_text: str, min_shared: int | None = None
+) -> list[dict[str, Any]]:
+    """Evidence items about the idea (>= EVIDENCE_MIN_SHARED shared key terms, default 3).
+
+    KB search always returns its nearest cards, so for a thin idea the evidence gate must count only the
+    cards that are actually on topic. EVIDENCE_MIN_SHARED=0 disables the filter.
+    """
+    if min_shared is None:
+        min_shared = int(os.getenv("EVIDENCE_MIN_SHARED", "3"))
+    idea_terms = {t.rstrip("s") for t in _TERM.findall(idea_text.lower())}
+    return [
+        e
+        for e in evidence
+        if len(idea_terms & {t.rstrip("s") for t in _TERM.findall(str(e.get("quote", "")).lower())})
+        >= min_shared
+    ]
+
+
+def evidence_counts(evidence: list[dict[str, Any]], idea_text: str) -> tuple[int, int]:
+    rel = relevant_evidence(evidence, idea_text)
+    return len({e["card_id"] for e in rel}), len({e["source"] for e in rel})
+
+
 async def evidence_step(eng: Engine, query: str) -> StepResult:
     data, ms = await clients.request_json(
         "POST", f"{eng.cfg.kb_url}/search", json={"query": query, "top_k": 8}, timeout=20.0
     )
     evidence = [EvidenceItem.model_validate(item).model_dump(mode="json") for item in data]
-    n_sources = len({e["card_id"] for e in evidence})
-    n_platforms = len({e["source"] for e in evidence})
+    n_sources, n_platforms = evidence_counts(evidence, query)
     calls = [
         Call(
             "tool_call",
             "kb_retriever",
-            f"Retrieved {len(evidence)} evidence items ({n_sources} sources, {n_platforms} platforms)",
+            f"Retrieved {len(evidence)} evidence items ({n_sources} on-topic sources, "
+            f"{n_platforms} platforms)",
             tool="kb.search",
             latency_ms=ms,
         )
@@ -482,8 +510,8 @@ def _snapshot(run: RunState, profile: StudentProfile, result: dict[str, Any], so
         "objections": [],
         "risk_blocker": result.get("risk_blocker"),
         "duplicate_product": result.get("duplicate_product"),
-        "n_sources": len({e["card_id"] for e in result["evidence"]}),
-        "n_platforms": len({e["source"] for e in result["evidence"]}),
+        "n_sources": evidence_counts(result["evidence"], result["idea_text"])[0],
+        "n_platforms": evidence_counts(result["evidence"], result["idea_text"])[1],
         "verdict": {k: v for k, v in result.items() if k in _VERDICT_KEYS},
     }
 

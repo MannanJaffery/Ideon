@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 import httpx
+import pytest
 
 from services.orchestrator.src.engine import Engine
 from services.orchestrator.src.state import RunState, RunStatus
@@ -191,3 +192,16 @@ async def test_scope_answer_reaches_the_estimator(engine: Engine, world: World) 
     assert seen[0]["scope_factor"] == 1.0 and seen[1]["scope_factor"] == 0.6
     assert "Intended scope: Core MVP only" in seen[1]["idea_text"]
     assert run.status == RunStatus.COMPLETED
+
+
+async def test_off_topic_evidence_does_not_pass_the_evidence_gate(
+    engine: Engine, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("EVIDENCE_MIN_SHARED", "3")
+    thin = (
+        "A scheduling app for left-handed accordion players to book rehearsal slots in micro-tonal ensembles."
+    )
+    run = make_run(engine, thin)  # canned evidence is about CI logs and flaky tests
+    await engine.execute(run)
+    assert run.result is not None and run.result["verdict"] == "INSUFFICIENT_EVIDENCE"
+    assert run.result["gates"]["evidence"] == "fail"

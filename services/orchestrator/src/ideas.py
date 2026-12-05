@@ -113,6 +113,7 @@ async def save_new_version(
 
 
 IDEA_TEXT_ID = "idea_text#c0"
+NO_SHARED_TERMS = "none shared with the idea"
 _EVIDENCE_MARK = re.compile(r"(?i)evidence:\s*")
 
 
@@ -146,6 +147,7 @@ async def challenge_idea(idea_id: str, payload: ChallengePayload) -> dict[str, A
         "source": "idea",
         "url": "idea://text",
     }
+    off_topic = NO_SHARED_TERMS in payload.claim_text
     checked = await call_service(
         "POST",
         f"{settings.agents_url}/check",
@@ -167,6 +169,9 @@ async def challenge_idea(idea_id: str, payload: ChallengePayload) -> dict[str, A
         raise HTTPException(status_code=400, detail=reason)
 
     real_ids = [i for i in result["verified_evidence_ids"] if i != IDEA_TEXT_ID]
+    if off_topic:  # the cited evidence shares no key term with the idea: it cannot back the score
+        result = {**result, "supported": False}
+        reason = "The evidence cited for this score shares no key terms with the idea."
     supported = bool(result["supported"]) and bool(real_ids)  # the idea text alone never proves a claim
     if bool(result["supported"]) and not real_ids:
         reason = "Only the idea text matches the claim; none of the cited evidence supports it."

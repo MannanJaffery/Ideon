@@ -201,6 +201,8 @@ def score_dimension(
             else 1.0
         )
         score -= 0.5 if funded >= 2 else 0.0
+        if not relevant:
+            score = 2.5  # nothing on topic retrieved: no competitors seen is ignorance, not an open market
         computed.update({"competitor_count": n_comp, "funded_competitors": funded})
         cite_key = "competitors"
         why = f"{n_comp} relevant competing products ({funded} funded) in evidence"
@@ -265,9 +267,10 @@ def score_dimension(
     reason = f"Heuristic baseline: {why}; keyword overlap {mean_rel:.2f}."
     top = next((v for i in evidence_ids for v in views if v.evidence_id == i), None)
     if top is not None:  # quote the key evidence terms so the claim can be re-checked against its evidence
-        terms = sorted(keywords(idea_text) & keywords(top.quote)) or sorted(keywords(top.quote))
+        terms = sorted(keywords(idea_text) & keywords(top.quote))
         snippet = " ".join(top.quote.split())[:110]
-        reason += f' Evidence: "{snippet}" (key terms: {", ".join(terms[:5])})'
+        shown = ", ".join(terms[:5]) or "none shared with the idea"
+        reason += f' Evidence: "{snippet}" (key terms: {shown})'
     return {
         "score": score,
         "confidence": confidence,

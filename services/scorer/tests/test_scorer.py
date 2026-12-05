@@ -278,3 +278,9 @@ def test_baseline_reason_quotes_key_evidence_terms() -> None:
     reason = resp.json()["reason"]
     assert reason.startswith("Heuristic baseline:") and 'Evidence: "Debugging kubernetes egress' in reason
     assert "networkpolicy" in reason and "kubernetes" in reason
+
+
+def test_competition_without_on_topic_evidence_is_neutral_not_open_market() -> None:
+    req = _req("competition", [_ev(1, "A bakery sells sourdough bread every morning near the harbour.")])
+    resp = client.post("/score", json=req)
+    assert resp.json()["score"] == 2.5
