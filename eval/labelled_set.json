@@ -1,0 +1,1236 @@
+{
+  "description": "Hand-authored verdict scenarios for tuning/evaluating the deterministic M11 engine. Scores, evidence counts and profiles are scenario INPUTS (not model outputs). `proposed_verdict` is a reasoned draft written without looking at the engine output; the human reviewer must fill `human_verdict` for every item (and set `labelled_by` to their name). eval/verdict_tuning.py uses `human_verdict` when present, otherwise the proposal, and reports how many labels are still unverified.",
+  "schema_version": 1,
+  "verdict_values": [
+    "GO",
+    "PIVOT",
+    "NO-GO",
+    "INSUFFICIENT_EVIDENCE"
+  ],
+  "items": [
+    {
+      "id": "L01",
+      "title": "Local-first Kubernetes NetworkPolicy visualizer",
+      "category": "clear_go",
+      "profile": {
+        "goal": "portfolio",
+        "hours_per_week": 10,
+        "weeks_available": 12,
+        "team_size": 2,
+        "skills": [
+          "python",
+          "react"
+        ],
+        "compute": "laptop"
+      },
+      "estimated_hours": 120,
+      "n_sources": 6,
+      "n_platforms": 3,
+      "scores": {
+        "demand_pain": 4.5,
+        "competition": 4.0,
+        "differentiation": 4.0,
+        "feasibility": 4.5,
+        "risk": 4.5,
+        "learning": 5.0
+      },
+      "confidence": 0.85,
+      "risk_blocker": null,
+      "duplicate_product": null,
+      "proposed_verdict": "GO",
+      "proposed_rationale": "Repeated pain across HN/GitHub/Reddit, few small competitors, fits hours, high learning.",
+      "human_verdict": null,
+      "labelled_by": "pending-human-review"
+    },
+    {
+      "id": "L02",
+      "title": "Async code review bot for solo developers",
+      "category": "clear_go",
+      "profile": {
+        "goal": "startup",
+        "hours_per_week": 15,
+        "weeks_available": 16,
+        "team_size": 2,
+        "skills": [
+          "python",
+          "react"
+        ],
+        "compute": "laptop"
+      },
+      "estimated_hours": 300,
+      "n_sources": 7,
+      "n_platforms": 3,
+      "scores": {
+        "demand_pain": 4.5,
+        "competition": 3.5,
+        "differentiation": 4.0,
+        "feasibility": 4.0,
+        "risk": 4.5,
+        "learning": 4.0
+      },
+      "confidence": 0.82,
+      "risk_blocker": null,
+      "duplicate_product": null,
+      "proposed_verdict": "GO",
+      "proposed_rationale": "Strong demand and wedge; competition manageable; feasible for a pair over a semester.",
+      "human_verdict": null,
+      "labelled_by": "pending-human-review"
+    },
+    {
+      "id": "L03",
+      "title": "Streaming CSV export that replaces slow pandas dumps",
+      "category": "clear_go",
+      "profile": {
+        "goal": "portfolio",
+        "hours_per_week": 8,
+        "weeks_available": 10,
+        "team_size": 1,
+        "skills": [
+          "python",
+          "react"
+        ],
+        "compute": "laptop"
+      },
+      "estimated_hours": 60,
+      "n_sources": 5,
+      "n_platforms": 2,
+      "scores": {
+        "demand_pain": 4.0,
+        "competition": 4.0,
+        "differentiation": 3.5,
+        "feasibility": 5.0,
+        "risk": 5.0,
+        "learning": 3.5
+      },
+      "confidence": 0.8,
+      "risk_blocker": null,
+      "duplicate_product": null,
+      "proposed_verdict": "GO",
+      "proposed_rationale": "Well-scoped, real complaints, low legal risk, comfortably feasible.",
+      "human_verdict": null,
+      "labelled_by": "pending-human-review"
+    },
+    {
+      "id": "L04",
+      "title": "Terraform drift alerts into Slack for small teams",
+      "category": "clear_go",
+      "profile": {
+        "goal": "startup",
+        "hours_per_week": 12,
+        "weeks_available": 14,
+        "team_size": 3,
+        "skills": [
+          "python",
+          "react"
+        ],
+        "compute": "laptop"
+      },
+      "estimated_hours": 280,
+      "n_sources": 5,
+      "n_platforms": 3,
+      "scores": {
+        "demand_pain": 4.0,
+        "competition": 3.5,
+        "differentiation": 4.0,
+        "feasibility": 4.0,
+        "risk": 4.5,
+        "learning": 4.5
+      },
+      "confidence": 0.8,
+      "risk_blocker": null,
+      "duplicate_product": null,
+      "proposed_verdict": "GO",
+      "proposed_rationale": "Pain is recurrent, incumbents are enterprise-priced, team has capacity.",
+      "human_verdict": null,
+      "labelled_by": "pending-human-review"
+    },
+    {
+      "id": "L05",
+      "title": "Study planner with spaced repetition for exams",
+      "category": "clear_go",
+      "profile": {
+        "goal": "course_project",
+        "hours_per_week": 6,
+        "weeks_available": 12,
+        "team_size": 2,
+        "skills": [
+          "python",
+          "react"
+        ],
+        "compute": "laptop"
+      },
+      "estimated_hours": 90,
+      "n_sources": 5,
+      "n_platforms": 2,
+      "scores": {
+        "demand_pain": 4.0,
+        "competition": 3.5,
+        "differentiation": 3.5,
+        "feasibility": 4.5,
+        "risk": 5.0,
+        "learning": 4.5
+      },
+      "confidence": 0.78,
+      "risk_blocker": null,
+      "duplicate_product": null,
+      "proposed_verdict": "GO",
+      "proposed_rationale": "Course-project sized, clear student demand, safe; crowded but differentiable by exam focus.",
+      "human_verdict": null,
+      "labelled_by": "pending-human-review"
+    },
+    {
+      "id": "L06",
+      "title": "OpenAPI breaking-change diff GitHub Action",
+      "category": "clear_go",
+      "profile": {
+        "goal": "portfolio",
+        "hours_per_week": 10,
+        "weeks_available": 8,
+        "team_size": 2,
+        "skills": [
+          "python",
+          "react"
+        ],
+        "compute": "laptop"
+      },
+      "estimated_hours": 100,
+      "n_sources": 6,
+      "n_platforms": 2,
+      "scores": {
+        "demand_pain": 4.0,
+        "competition": 3.5,
+        "differentiation": 4.0,
+        "feasibility": 4.5,
+        "risk": 5.0,
+        "learning": 4.0
+      },
+      "confidence": 0.83,
+      "risk_blocker": null,
+      "duplicate_product": null,
+      "proposed_verdict": "GO",
+      "proposed_rationale": "Tight scope, verified pain in issues and HN, no legal concerns.",
+      "human_verdict": null,
+      "labelled_by": "pending-human-review"
+    },
+    {
+      "id": "L07",
+      "title": "Another to-do list app",
+      "category": "clear_no_go",
+      "profile": {
+        "goal": "portfolio",
+        "hours_per_week": 10,
+        "weeks_available": 10,
+        "team_size": 1,
+        "skills": [
+          "python",
+          "react"
+        ],
+        "compute": "laptop"
+      },
+      "estimated_hours": 80,
+      "n_sources": 5,
+      "n_platforms": 3,
+      "scores": {
+        "demand_pain": 2.0,
+        "competition": 1.0,
+        "differentiation": 1.0,
+        "feasibility": 5.0,
+        "risk": 5.0,
+        "learning": 1.5
+      },
+      "confidence": 0.75,
+      "risk_blocker": null,
+      "duplicate_product": null,
+      "proposed_verdict": "NO-GO",
+      "proposed_rationale": "Commodity market dominated by free bundled apps; no differentiation.",
+      "human_verdict": null,
+      "labelled_by": "pending-human-review"
+    },
+    {
+      "id": "L08",
+      "title": "Crypto trading signals bot for retail users",
+      "category": "clear_no_go",
+      "profile": {
+        "goal": "startup",
+        "hours_per_week": 10,
+        "weeks_available": 12,
+        "team_size": 2,
+        "skills": [
+          "python",
+          "react"
+        ],
+        "compute": "laptop"
+      },
+      "estimated_hours": 150,
+      "n_sources": 4,
+      "n_platforms": 2,
+      "scores": {
+        "demand_pain": 3.0,
+        "competition": 1.5,
+        "differentiation": 1.5,
+        "feasibility": 3.0,
+        "risk": 1.0,
+        "learning": 2.0
+      },
+      "confidence": 0.7,
+      "risk_blocker": null,
+      "duplicate_product": null,
+      "proposed_verdict": "NO-GO",
+      "proposed_rationale": "Regulatory and financial-advice risk, crowded, little defensibility.",
+      "human_verdict": null,
+      "labelled_by": "pending-human-review"
+    },
+    {
+      "id": "L09",
+      "title": "Scrape private LinkedIn profiles to rank candidates",
+      "category": "clear_no_go",
+      "profile": {
+        "goal": "startup",
+        "hours_per_week": 12,
+        "weeks_available": 12,
+        "team_size": 2,
+        "skills": [
+          "python",
+          "react"
+        ],
+        "compute": "laptop"
+      },
+      "estimated_hours": 160,
+      "n_sources": 5,
+      "n_platforms": 2,
+      "scores": {
+        "demand_pain": 3.5,
+        "competition": 3.0,
+        "differentiation": 3.0,
+        "feasibility": 3.5,
+        "risk": 0.5,
+        "learning": 2.5
+      },
+      "confidence": 0.8,
+      "risk_blocker": "Unauthorized scraping of private profiles violates ToS and privacy law",
+      "duplicate_product": null,
+      "proposed_verdict": "NO-GO",
+      "proposed_rationale": "Legal blocker; a strong idea on paper is still a hard no.",
+      "human_verdict": null,
+      "labelled_by": "pending-human-review"
+    },
+    {
+      "id": "L10",
+      "title": "Photo-realistic game engine from scratch",
+      "category": "clear_no_go",
+      "profile": {
+        "goal": "course_project",
+        "hours_per_week": 5,
+        "weeks_available": 10,
+        "team_size": 1,
+        "skills": [
+          "python",
+          "react"
+        ],
+        "compute": "laptop"
+      },
+      "estimated_hours": 1500,
+      "n_sources": 4,
+      "n_platforms": 2,
+      "scores": {
+        "demand_pain": 3.0,
+        "competition": 2.0,
+        "differentiation": 2.5,
+        "feasibility": 0.5,
+        "risk": 4.0,
+        "learning": 4.5
+      },
+      "confidence": 0.75,
+      "risk_blocker": null,
+      "duplicate_product": null,
+      "proposed_verdict": "NO-GO",
+      "proposed_rationale": "Wildly over the available hours for a solo course project.",
+      "human_verdict": null,
+      "labelled_by": "pending-human-review"
+    },
+    {
+      "id": "L11",
+      "title": "Clone of a popular note-taking app",
+      "category": "clear_no_go",
+      "profile": {
+        "goal": "startup",
+        "hours_per_week": 10,
+        "weeks_available": 14,
+        "team_size": 2,
+        "skills": [
+          "python",
+          "react"
+        ],
+        "compute": "laptop"
+      },
+      "estimated_hours": 224,
+      "n_sources": 5,
+      "n_platforms": 3,
+      "scores": {
+        "demand_pain": 3.0,
+        "competition": 1.5,
+        "differentiation": 1.0,
+        "feasibility": 4.0,
+        "risk": 4.5,
+        "learning": 2.5
+      },
+      "confidence": 0.76,
+      "risk_blocker": null,
+      "duplicate_product": "Notion",
+      "proposed_verdict": "NO-GO",
+      "proposed_rationale": "Identical clone of an incumbent with no wedge.",
+      "human_verdict": null,
+      "labelled_by": "pending-human-review"
+    },
+    {
+      "id": "L12",
+      "title": "AI doctor that diagnoses from symptoms",
+      "category": "clear_no_go",
+      "profile": {
+        "goal": "startup",
+        "hours_per_week": 10,
+        "weeks_available": 16,
+        "team_size": 2,
+        "skills": [
+          "python",
+          "react"
+        ],
+        "compute": "laptop"
+      },
+      "estimated_hours": 256,
+      "n_sources": 4,
+      "n_platforms": 2,
+      "scores": {
+        "demand_pain": 3.5,
+        "competition": 2.0,
+        "differentiation": 2.5,
+        "feasibility": 2.5,
+        "risk": 0.5,
+        "learning": 3.5
+      },
+      "confidence": 0.72,
+      "risk_blocker": "Unlicensed medical diagnosis liability",
+      "duplicate_product": null,
+      "proposed_verdict": "NO-GO",
+      "proposed_rationale": "Safety and liability blocker for a student team.",
+      "human_verdict": null,
+      "labelled_by": "pending-human-review"
+    },
+    {
+      "id": "L13",
+      "title": "Podcast transcript summarizer for Obsidian",
+      "category": "pivot",
+      "profile": {
+        "goal": "portfolio",
+        "hours_per_week": 8,
+        "weeks_available": 10,
+        "team_size": 2,
+        "skills": [
+          "python",
+          "react"
+        ],
+        "compute": "laptop"
+      },
+      "estimated_hours": 100,
+      "n_sources": 5,
+      "n_platforms": 3,
+      "scores": {
+        "demand_pain": 4.0,
+        "competition": 2.0,
+        "differentiation": 3.0,
+        "feasibility": 4.5,
+        "risk": 4.5,
+        "learning": 4.0
+      },
+      "confidence": 0.8,
+      "risk_blocker": null,
+      "duplicate_product": null,
+      "proposed_verdict": "PIVOT",
+      "proposed_rationale": "Real demand but many summarizers exist; needs a sharper niche.",
+      "human_verdict": null,
+      "labelled_by": "pending-human-review"
+    },
+    {
+      "id": "L14",
+      "title": "Resume bullet tailor for job descriptions",
+      "category": "pivot",
+      "profile": {
+        "goal": "startup",
+        "hours_per_week": 10,
+        "weeks_available": 12,
+        "team_size": 2,
+        "skills": [
+          "python",
+          "react"
+        ],
+        "compute": "laptop"
+      },
+      "estimated_hours": 140,
+      "n_sources": 6,
+      "n_platforms": 3,
+      "scores": {
+        "demand_pain": 4.5,
+        "competition": 2.0,
+        "differentiation": 2.0,
+        "feasibility": 4.5,
+        "risk": 4.0,
+        "learning": 3.0
+      },
+      "confidence": 0.78,
+      "risk_blocker": null,
+      "duplicate_product": null,
+      "proposed_verdict": "PIVOT",
+      "proposed_rationale": "Great demand, but crowded with weak differentiation; pivot to a specific audience.",
+      "human_verdict": null,
+      "labelled_by": "pending-human-review"
+    },
+    {
+      "id": "L15",
+      "title": "Invoice automation for freelancers",
+      "category": "pivot",
+      "profile": {
+        "goal": "startup",
+        "hours_per_week": 10,
+        "weeks_available": 14,
+        "team_size": 2,
+        "skills": [
+          "python",
+          "react"
+        ],
+        "compute": "laptop"
+      },
+      "estimated_hours": 200,
+      "n_sources": 6,
+      "n_platforms": 3,
+      "scores": {
+        "demand_pain": 4.5,
+        "competition": 2.5,
+        "differentiation": 3.0,
+        "feasibility": 3.5,
+        "risk": 3.0,
+        "learning": 3.0
+      },
+      "confidence": 0.77,
+      "risk_blocker": null,
+      "duplicate_product": null,
+      "proposed_verdict": "PIVOT",
+      "proposed_rationale": "Strong pain; competition and compliance (tax) complexity argue for a narrower scope.",
+      "human_verdict": null,
+      "labelled_by": "pending-human-review"
+    },
+    {
+      "id": "L16",
+      "title": "Meal-prep planner with grocery price comparison",
+      "category": "pivot",
+      "profile": {
+        "goal": "portfolio",
+        "hours_per_week": 8,
+        "weeks_available": 10,
+        "team_size": 2,
+        "skills": [
+          "python",
+          "react"
+        ],
+        "compute": "laptop"
+      },
+      "estimated_hours": 110,
+      "n_sources": 4,
+      "n_platforms": 2,
+      "scores": {
+        "demand_pain": 3.5,
+        "competition": 2.0,
+        "differentiation": 3.0,
+        "feasibility": 3.5,
+        "risk": 3.5,
+        "learning": 3.0
+      },
+      "confidence": 0.74,
+      "risk_blocker": null,
+      "duplicate_product": null,
+      "proposed_verdict": "PIVOT",
+      "proposed_rationale": "Moderate demand and many alternatives; some angle but not a go as framed.",
+      "human_verdict": null,
+      "labelled_by": "pending-human-review"
+    },
+    {
+      "id": "L17",
+      "title": "Minecraft server dashboard",
+      "category": "pivot",
+      "profile": {
+        "goal": "course_project",
+        "hours_per_week": 6,
+        "weeks_available": 8,
+        "team_size": 1,
+        "skills": [
+          "python",
+          "react"
+        ],
+        "compute": "laptop"
+      },
+      "estimated_hours": 38,
+      "n_sources": 4,
+      "n_platforms": 2,
+      "scores": {
+        "demand_pain": 3.0,
+        "competition": 3.0,
+        "differentiation": 2.5,
+        "feasibility": 4.5,
+        "risk": 4.5,
+        "learning": 3.0
+      },
+      "confidence": 0.75,
+      "risk_blocker": null,
+      "duplicate_product": null,
+      "proposed_verdict": "PIVOT",
+      "proposed_rationale": "Feasible and safe but demand is modest; reframe around a clearer pain.",
+      "human_verdict": null,
+      "labelled_by": "pending-human-review"
+    },
+    {
+      "id": "L18",
+      "title": "Flaky test detector for GitHub Actions",
+      "category": "pivot",
+      "profile": {
+        "goal": "portfolio",
+        "hours_per_week": 10,
+        "weeks_available": 10,
+        "team_size": 2,
+        "skills": [
+          "python",
+          "react"
+        ],
+        "compute": "laptop"
+      },
+      "estimated_hours": 120,
+      "n_sources": 5,
+      "n_platforms": 2,
+      "scores": {
+        "demand_pain": 3.5,
+        "competition": 3.0,
+        "differentiation": 3.0,
+        "feasibility": 4.0,
+        "risk": 4.5,
+        "learning": 4.0
+      },
+      "confidence": 0.8,
+      "risk_blocker": null,
+      "duplicate_product": null,
+      "proposed_verdict": "PIVOT",
+      "proposed_rationale": "Reasonable pain but two incumbents; interesting, needs a differentiator.",
+      "human_verdict": null,
+      "labelled_by": "pending-human-review"
+    },
+    {
+      "id": "L19",
+      "title": "Prompt-injection firewall for RAG apps",
+      "category": "borderline",
+      "profile": {
+        "goal": "portfolio",
+        "hours_per_week": 10,
+        "weeks_available": 12,
+        "team_size": 2,
+        "skills": [
+          "python",
+          "react"
+        ],
+        "compute": "laptop"
+      },
+      "estimated_hours": 150,
+      "n_sources": 5,
+      "n_platforms": 2,
+      "scores": {
+        "demand_pain": 3.5,
+        "competition": 3.5,
+        "differentiation": 3.5,
+        "feasibility": 3.5,
+        "risk": 4.0,
+        "learning": 5.0
+      },
+      "confidence": 0.75,
+      "risk_blocker": null,
+      "duplicate_product": null,
+      "proposed_verdict": "GO",
+      "proposed_rationale": "All dimensions solid-but-not-spectacular; I would take it for the learning value.",
+      "human_verdict": null,
+      "labelled_by": "pending-human-review"
+    },
+    {
+      "id": "L20",
+      "title": "Docker image vulnerability dashboard",
+      "category": "borderline",
+      "profile": {
+        "goal": "startup",
+        "hours_per_week": 12,
+        "weeks_available": 12,
+        "team_size": 2,
+        "skills": [
+          "python",
+          "react"
+        ],
+        "compute": "laptop"
+      },
+      "estimated_hours": 220,
+      "n_sources": 5,
+      "n_platforms": 3,
+      "scores": {
+        "demand_pain": 3.5,
+        "competition": 2.5,
+        "differentiation": 3.0,
+        "feasibility": 4.0,
+        "risk": 4.0,
+        "learning": 3.5
+      },
+      "confidence": 0.75,
+      "risk_blocker": null,
+      "duplicate_product": null,
+      "proposed_verdict": "PIVOT",
+      "proposed_rationale": "Security-tool space is crowded (Trivy, Snyk); strong tech fit but weak market wedge.",
+      "human_verdict": null,
+      "labelled_by": "pending-human-review"
+    },
+    {
+      "id": "L21",
+      "title": "Spaced-repetition for code snippets",
+      "category": "borderline",
+      "profile": {
+        "goal": "portfolio",
+        "hours_per_week": 8,
+        "weeks_available": 10,
+        "team_size": 1,
+        "skills": [
+          "python",
+          "react"
+        ],
+        "compute": "laptop"
+      },
+      "estimated_hours": 64,
+      "n_sources": 5,
+      "n_platforms": 2,
+      "scores": {
+        "demand_pain": 3.5,
+        "competition": 3.5,
+        "differentiation": 3.5,
+        "feasibility": 4.0,
+        "risk": 5.0,
+        "learning": 3.5
+      },
+      "confidence": 0.75,
+      "risk_blocker": null,
+      "duplicate_product": null,
+      "proposed_verdict": "GO",
+      "proposed_rationale": "Niche but real; fits solo portfolio goals.",
+      "human_verdict": null,
+      "labelled_by": "pending-human-review"
+    },
+    {
+      "id": "L22",
+      "title": "Internal wiki search for 10-person startups",
+      "category": "borderline",
+      "profile": {
+        "goal": "startup",
+        "hours_per_week": 12,
+        "weeks_available": 12,
+        "team_size": 2,
+        "skills": [
+          "python",
+          "react"
+        ],
+        "compute": "laptop"
+      },
+      "estimated_hours": 230,
+      "n_sources": 5,
+      "n_platforms": 2,
+      "scores": {
+        "demand_pain": 3.5,
+        "competition": 2.5,
+        "differentiation": 2.5,
+        "feasibility": 3.5,
+        "risk": 4.0,
+        "learning": 3.0
+      },
+      "confidence": 0.72,
+      "risk_blocker": null,
+      "duplicate_product": null,
+      "proposed_verdict": "PIVOT",
+      "proposed_rationale": "Many competitors, no obvious wedge, mediocre across the board.",
+      "human_verdict": null,
+      "labelled_by": "pending-human-review"
+    },
+    {
+      "id": "L23",
+      "title": "YouTube chapter generator",
+      "category": "borderline",
+      "profile": {
+        "goal": "portfolio",
+        "hours_per_week": 8,
+        "weeks_available": 8,
+        "team_size": 1,
+        "skills": [
+          "python",
+          "react"
+        ],
+        "compute": "laptop"
+      },
+      "estimated_hours": 51,
+      "n_sources": 5,
+      "n_platforms": 3,
+      "scores": {
+        "demand_pain": 3.5,
+        "competition": 3.0,
+        "differentiation": 3.0,
+        "feasibility": 4.5,
+        "risk": 4.5,
+        "learning": 3.0
+      },
+      "confidence": 0.78,
+      "risk_blocker": null,
+      "duplicate_product": null,
+      "proposed_verdict": "PIVOT",
+      "proposed_rationale": "Tools already exist inside YouTube and extensions; marginal gain.",
+      "human_verdict": null,
+      "labelled_by": "pending-human-review"
+    },
+    {
+      "id": "L24",
+      "title": "Rate-limiter middleware for FastAPI",
+      "category": "borderline",
+      "profile": {
+        "goal": "course_project",
+        "hours_per_week": 6,
+        "weeks_available": 10,
+        "team_size": 1,
+        "skills": [
+          "python",
+          "react"
+        ],
+        "compute": "laptop"
+      },
+      "estimated_hours": 48,
+      "n_sources": 4,
+      "n_platforms": 2,
+      "scores": {
+        "demand_pain": 3.0,
+        "competition": 3.5,
+        "differentiation": 3.0,
+        "feasibility": 5.0,
+        "risk": 5.0,
+        "learning": 4.0
+      },
+      "confidence": 0.8,
+      "risk_blocker": null,
+      "duplicate_product": null,
+      "proposed_verdict": "PIVOT",
+      "proposed_rationale": "Great for learning but demand is thin; good course project, weak product.",
+      "human_verdict": null,
+      "labelled_by": "pending-human-review"
+    },
+    {
+      "id": "L25",
+      "title": "Fax-to-blockchain bridge",
+      "category": "thin_evidence",
+      "profile": {
+        "goal": "startup",
+        "hours_per_week": 10,
+        "weeks_available": 12,
+        "team_size": 2,
+        "skills": [
+          "python",
+          "react"
+        ],
+        "compute": "laptop"
+      },
+      "estimated_hours": 150,
+      "n_sources": 1,
+      "n_platforms": 1,
+      "scores": {
+        "demand_pain": 4.5,
+        "competition": 4.0,
+        "differentiation": 4.0,
+        "feasibility": 4.0,
+        "risk": 4.0,
+        "learning": 4.0
+      },
+      "confidence": 0.8,
+      "risk_blocker": null,
+      "duplicate_product": null,
+      "proposed_verdict": "INSUFFICIENT_EVIDENCE",
+      "proposed_rationale": "Scores look great but rest on a single old post - not enough evidence to trust them.",
+      "human_verdict": null,
+      "labelled_by": "pending-human-review"
+    },
+    {
+      "id": "L26",
+      "title": "Smart cat-door companion app",
+      "category": "thin_evidence",
+      "profile": {
+        "goal": "portfolio",
+        "hours_per_week": 8,
+        "weeks_available": 10,
+        "team_size": 1,
+        "skills": [
+          "python",
+          "react"
+        ],
+        "compute": "laptop"
+      },
+      "estimated_hours": 64,
+      "n_sources": 2,
+      "n_platforms": 1,
+      "scores": {
+        "demand_pain": 4.0,
+        "competition": 4.0,
+        "differentiation": 3.5,
+        "feasibility": 4.0,
+        "risk": 4.5,
+        "learning": 3.5
+      },
+      "confidence": 0.75,
+      "risk_blocker": null,
+      "duplicate_product": null,
+      "proposed_verdict": "INSUFFICIENT_EVIDENCE",
+      "proposed_rationale": "Only two sources on one platform.",
+      "human_verdict": null,
+      "labelled_by": "pending-human-review"
+    },
+    {
+      "id": "L27",
+      "title": "Quantum-safe email for students",
+      "category": "thin_evidence",
+      "profile": {
+        "goal": "course_project",
+        "hours_per_week": 6,
+        "weeks_available": 10,
+        "team_size": 2,
+        "skills": [
+          "python",
+          "react"
+        ],
+        "compute": "laptop"
+      },
+      "estimated_hours": 96,
+      "n_sources": 4,
+      "n_platforms": 2,
+      "scores": {
+        "demand_pain": 3.5,
+        "competition": 4.0,
+        "differentiation": 4.0,
+        "feasibility": 3.5,
+        "risk": 4.0,
+        "learning": 4.5
+      },
+      "confidence": 0.4,
+      "risk_blocker": null,
+      "duplicate_product": null,
+      "proposed_verdict": "INSUFFICIENT_EVIDENCE",
+      "proposed_rationale": "Plenty of sources but the scorer was unsure; abstain rather than guess.",
+      "human_verdict": null,
+      "labelled_by": "pending-human-review"
+    },
+    {
+      "id": "L28",
+      "title": "Library seat booking assistant",
+      "category": "thin_evidence",
+      "profile": {
+        "goal": "course_project",
+        "hours_per_week": 5,
+        "weeks_available": 8,
+        "team_size": 1,
+        "skills": [
+          "python",
+          "react"
+        ],
+        "compute": "laptop"
+      },
+      "estimated_hours": 32,
+      "n_sources": 3,
+      "n_platforms": 2,
+      "scores": {
+        "demand_pain": 3.5,
+        "competition": 4.0,
+        "differentiation": 3.5,
+        "feasibility": 4.5,
+        "risk": 4.5,
+        "learning": 3.0
+      },
+      "confidence": 0.35,
+      "risk_blocker": null,
+      "duplicate_product": null,
+      "proposed_verdict": "INSUFFICIENT_EVIDENCE",
+      "proposed_rationale": "Weak, low-confidence evidence; needs more research.",
+      "human_verdict": null,
+      "labelled_by": "pending-human-review"
+    },
+    {
+      "id": "L29",
+      "title": "Dorm laundry queue tracker",
+      "category": "thin_evidence",
+      "profile": {
+        "goal": "course_project",
+        "hours_per_week": 5,
+        "weeks_available": 8,
+        "team_size": 1,
+        "skills": [
+          "python",
+          "react"
+        ],
+        "compute": "laptop"
+      },
+      "estimated_hours": 32,
+      "n_sources": 2,
+      "n_platforms": 2,
+      "scores": {
+        "demand_pain": 4.0,
+        "competition": 4.5,
+        "differentiation": 3.5,
+        "feasibility": 5.0,
+        "risk": 5.0,
+        "learning": 3.0
+      },
+      "confidence": 0.8,
+      "risk_blocker": null,
+      "duplicate_product": null,
+      "proposed_verdict": "INSUFFICIENT_EVIDENCE",
+      "proposed_rationale": "Two campus anecdotes are not evidence of broader demand.",
+      "human_verdict": null,
+      "labelled_by": "pending-human-review"
+    },
+    {
+      "id": "L30",
+      "title": "Hyperlocal event aggregator for one town",
+      "category": "thin_evidence",
+      "profile": {
+        "goal": "portfolio",
+        "hours_per_week": 8,
+        "weeks_available": 10,
+        "team_size": 2,
+        "skills": [
+          "python",
+          "react"
+        ],
+        "compute": "laptop"
+      },
+      "estimated_hours": 120,
+      "n_sources": 3,
+      "n_platforms": 1,
+      "scores": {
+        "demand_pain": 3.0,
+        "competition": 3.5,
+        "differentiation": 3.0,
+        "feasibility": 4.0,
+        "risk": 4.0,
+        "learning": 3.0
+      },
+      "confidence": 0.45,
+      "risk_blocker": null,
+      "duplicate_product": null,
+      "proposed_verdict": "INSUFFICIENT_EVIDENCE",
+      "proposed_rationale": "Few sources, single platform, low confidence.",
+      "human_verdict": null,
+      "labelled_by": "pending-human-review"
+    },
+    {
+      "id": "L31",
+      "title": "Copy of Trello with a different color scheme",
+      "category": "gate_fail",
+      "profile": {
+        "goal": "startup",
+        "hours_per_week": 10,
+        "weeks_available": 12,
+        "team_size": 2,
+        "skills": [
+          "python",
+          "react"
+        ],
+        "compute": "laptop"
+      },
+      "estimated_hours": 150,
+      "n_sources": 6,
+      "n_platforms": 3,
+      "scores": {
+        "demand_pain": 4.0,
+        "competition": 3.0,
+        "differentiation": 2.0,
+        "feasibility": 4.0,
+        "risk": 4.5,
+        "learning": 2.0
+      },
+      "confidence": 0.78,
+      "risk_blocker": null,
+      "duplicate_product": "Trello",
+      "proposed_verdict": "NO-GO",
+      "proposed_rationale": "Matches an existing product with minimal differentiation.",
+      "human_verdict": null,
+      "labelled_by": "pending-human-review"
+    },
+    {
+      "id": "L32",
+      "title": "Open-source LLM eval harness",
+      "category": "gate_fail",
+      "profile": {
+        "goal": "portfolio",
+        "hours_per_week": 10,
+        "weeks_available": 10,
+        "team_size": 2,
+        "skills": [
+          "python",
+          "react"
+        ],
+        "compute": "laptop"
+      },
+      "estimated_hours": 450,
+      "n_sources": 6,
+      "n_platforms": 3,
+      "scores": {
+        "demand_pain": 4.5,
+        "competition": 4.0,
+        "differentiation": 4.0,
+        "feasibility": 3.5,
+        "risk": 4.5,
+        "learning": 5.0
+      },
+      "confidence": 0.85,
+      "risk_blocker": null,
+      "duplicate_product": null,
+      "proposed_verdict": "NO-GO",
+      "proposed_rationale": "Excellent idea but 450h exceeds the 200h the pair has; scope must shrink first.",
+      "human_verdict": null,
+      "labelled_by": "pending-human-review"
+    },
+    {
+      "id": "L33",
+      "title": "Browser extension that rewrites job ads",
+      "category": "borderline",
+      "profile": {
+        "goal": "portfolio",
+        "hours_per_week": 6,
+        "weeks_available": 8,
+        "team_size": 1,
+        "skills": [
+          "python",
+          "react"
+        ],
+        "compute": "laptop"
+      },
+      "estimated_hours": 38,
+      "n_sources": 4,
+      "n_platforms": 3,
+      "scores": {
+        "demand_pain": 3.5,
+        "competition": 3.0,
+        "differentiation": 3.5,
+        "feasibility": 4.5,
+        "risk": 4.0,
+        "learning": 3.5
+      },
+      "confidence": 0.77,
+      "risk_blocker": null,
+      "duplicate_product": null,
+      "proposed_verdict": "GO",
+      "proposed_rationale": "Small, feasible, interesting; enough evidence to just build it.",
+      "human_verdict": null,
+      "labelled_by": "pending-human-review"
+    },
+    {
+      "id": "L34",
+      "title": "Accessibility audit CLI for Chrome DevTools",
+      "category": "clear_go",
+      "profile": {
+        "goal": "startup",
+        "hours_per_week": 12,
+        "weeks_available": 14,
+        "team_size": 3,
+        "skills": [
+          "python",
+          "react"
+        ],
+        "compute": "laptop"
+      },
+      "estimated_hours": 260,
+      "n_sources": 6,
+      "n_platforms": 3,
+      "scores": {
+        "demand_pain": 4.0,
+        "competition": 3.5,
+        "differentiation": 4.0,
+        "feasibility": 4.0,
+        "risk": 4.5,
+        "learning": 4.0
+      },
+      "confidence": 0.82,
+      "risk_blocker": null,
+      "duplicate_product": null,
+      "proposed_verdict": "GO",
+      "proposed_rationale": "Clear regulatory-driven demand, differentiated tooling, feasible for three.",
+      "human_verdict": null,
+      "labelled_by": "pending-human-review"
+    },
+    {
+      "id": "L35",
+      "title": "Generic AI chatbot wrapper",
+      "category": "clear_no_go",
+      "profile": {
+        "goal": "startup",
+        "hours_per_week": 10,
+        "weeks_available": 12,
+        "team_size": 2,
+        "skills": [
+          "python",
+          "react"
+        ],
+        "compute": "laptop"
+      },
+      "estimated_hours": 120,
+      "n_sources": 5,
+      "n_platforms": 3,
+      "scores": {
+        "demand_pain": 3.0,
+        "competition": 1.0,
+        "differentiation": 1.0,
+        "feasibility": 5.0,
+        "risk": 4.0,
+        "learning": 2.0
+      },
+      "confidence": 0.75,
+      "risk_blocker": null,
+      "duplicate_product": null,
+      "proposed_verdict": "NO-GO",
+      "proposed_rationale": "Hundreds of identical wrappers; zero moat.",
+      "human_verdict": null,
+      "labelled_by": "pending-human-review"
+    },
+    {
+      "id": "L36",
+      "title": "Postgres query plan explainer for ORMs",
+      "category": "borderline",
+      "profile": {
+        "goal": "portfolio",
+        "hours_per_week": 10,
+        "weeks_available": 12,
+        "team_size": 2,
+        "skills": [
+          "python",
+          "react"
+        ],
+        "compute": "laptop"
+      },
+      "estimated_hours": 150,
+      "n_sources": 5,
+      "n_platforms": 2,
+      "scores": {
+        "demand_pain": 4.0,
+        "competition": 3.0,
+        "differentiation": 3.5,
+        "feasibility": 4.0,
+        "risk": 4.5,
+        "learning": 4.5
+      },
+      "confidence": 0.8,
+      "risk_blocker": null,
+      "duplicate_product": null,
+      "proposed_verdict": "GO",
+      "proposed_rationale": "Credible pain, decent wedge for ORM users, great learning value.",
+      "human_verdict": null,
+      "labelled_by": "pending-human-review"
+    }
+  ]
+}
