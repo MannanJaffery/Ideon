@@ -260,7 +260,8 @@ async def test_page_budget_gates_deep_scouting_in_discover(
     await engine.tasks["run_deep"]
     assert run.status == RunStatus.COMPLETED and scout_calls["n"] == 1
     assert run.pages == 18  # measured from the scout response, not the estimate
-    assert world.count("kb", "/niches") == 1  # niche analysis not repeated after approval
+    niche_stages = [e for e in run.events if e["type"] == "stage" and e["stage"] == "niche_analysis"]
+    assert len(niche_stages) == 1  # discover-level niche analysis not repeated after approval
 
 
 async def test_default_budget_does_not_interrupt_a_normal_validate(engine: Engine) -> None:

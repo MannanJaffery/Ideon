@@ -184,3 +184,52 @@ async def test_discover_ranks_ideas_and_persists_each_as_generated(engine: Engin
     assert [p["source"] for p in world.persisted] == ["generated", "generated"]
     assert engine.store.load_snapshot("u_1", "run_d_gen_1") is not None
     assert run.result["niches"][0]["name"] == "devtools"
+
+
+async def test_scorer_failures_surface_as_error_events_and_traces(engine: Engine, world: World) -> None:
+    abstained = [
+        {**s, "abstained": True, "confidence": 0.0, "score": 0.0, "evidence_ids": []} for s in world.scores
+    ]
+    calls = [
+        {
+            "agent": "scorer.risk",
+            "model": "scorer-unavailable",
+            "latency_ms": 12,
+            "error": "scorer HTTP 500",
+            "message": "risk: scorer failed (scorer HTTP 500); abstained",
+        },
+        {"agent": "scorer.learning", "model": "scorer-test", "latency_ms": 9, "message": "learning: 4.0/5"},
+    ]
+    world.override(
+        "agents",
+        "POST",
+        "/score-all",
+        lambda r: httpx.Response(
+            200, json={"scores": abstained, "features": {}, "calls": calls, "usage": {}}
+        ),
+    )
+    run = new_validate_run(engine)
+    await engine.execute(run)
+    await engine.drain()
+
+    errors = [e for e in run.events if e["type"] == "error" and e.get("agent") == "scorer.risk"]
+    assert len(errors) == 1 and errors[0]["stage"] == "scorers" and "HTTP 500" in errors[0]["message"]
+    assert any(t.get("error") == "scorer HTTP 500" for t in world.traces)
+    assert run.result is not None and run.result["verdict"] == "INSUFFICIENT_EVIDENCE"  # all abstained
+
+
+async def test_scorers_receive_niche_trends_and_niche_outage_is_not_fatal(
+    engine: Engine, world: World
+) -> None:
+    run = new_validate_run(engine, run_id="run_n1")
+    await engine.execute(run)
+    sent = [b for s, _, p, b in world.calls if (s, p) == ("agents", "/score-all")][0]
+    assert sent["niches"][0]["name"] == "devtools" and sent["niches"][0]["trend_slope"] == 0.5
+
+    world.override("kb", "GET", "/niches", lambda r: httpx.Response(500, json={}))
+    other = new_validate_run(
+        engine, run_id="run_n2", idea_id="idea_2", text="Another web app dashboard idea for students."
+    )
+    await engine.execute(other)
+    assert other.status == RunStatus.COMPLETED and other.step_outputs["evidence"]["niches"] == []
+    assert any("Niche trends unavailable" in e["message"] for e in other.events)

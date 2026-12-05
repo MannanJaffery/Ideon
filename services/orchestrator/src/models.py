@@ -22,6 +22,7 @@ class Call:
     cache_hit: bool = False
     stage: str | None = None  # overrides the step stage for this call (e.g. "stability")
     fallback: bool = False
+    error: str | None = None
     payload: dict[str, Any] | None = None
     # Per-model token usage reported by a service (model -> {"tokens_in": n, "tokens_out": n}).
     usage_models: dict[str, dict[str, int]] = field(default_factory=dict)

@@ -52,17 +52,44 @@ async def evidence_step(eng: Engine, query: str) -> StepResult:
     evidence = [EvidenceItem.model_validate(item).model_dump(mode="json") for item in data]
     n_sources = len({e["card_id"] for e in evidence})
     n_platforms = len({e["source"] for e in evidence})
-    return StepResult(
-        {"evidence": evidence, "n_sources": n_sources, "n_platforms": n_platforms},
-        [
+    calls = [
+        Call(
+            "tool_call",
+            "kb_retriever",
+            f"Retrieved {len(evidence)} evidence items ({n_sources} sources, {n_platforms} platforms)",
+            tool="kb.search",
+            latency_ms=ms,
+        )
+    ]
+    niches: list[dict[str, Any]] = []
+    try:  # trend context for the scorers; its absence only means trend_growth is unknown
+        raw, ms2 = await clients.request_json("GET", f"{eng.cfg.kb_url}/niches", timeout=10.0)
+        niches = [
+            {k: n.get(k) for k in ("name", "size", "trend_slope", "trend_status")}
+            for n in raw
+            if isinstance(n, dict)
+        ][:20]
+        calls.append(
             Call(
                 "tool_call",
-                "kb_retriever",
-                f"Retrieved {len(evidence)} evidence items ({n_sources} sources, {n_platforms} platforms)",
-                tool="kb.search",
-                latency_ms=ms,
+                "niche_analyst",
+                f"Loaded {len(niches)} niche trends",
+                tool="kb.niches",
+                latency_ms=ms2,
             )
-        ],
+        )
+    except Exception as exc:  # noqa: BLE001 - non-critical enrichment
+        calls.append(
+            Call(
+                "tool_call",
+                "niche_analyst",
+                f"Niche trends unavailable ({type(exc).__name__}); trend_growth will be unknown",
+                tool="kb.niches",
+                error=None,
+            )
+        )
+    return StepResult(
+        {"evidence": evidence, "n_sources": n_sources, "n_platforms": n_platforms, "niches": niches}, calls
     )
 
 
@@ -83,30 +110,55 @@ async def estimate_step(idea_text: str, scope_factor: float = 1.0) -> StepResult
 
 
 async def scorers_step(
-    eng: Engine, idea_text: str, profile: dict[str, Any], evidence: list[dict[str, Any]], hours: float
+    eng: Engine,
+    idea_text: str,
+    profile: dict[str, Any],
+    evidence: list[dict[str, Any]],
+    hours: float,
+    niches: list[dict[str, Any]],
 ) -> StepResult:
     data, ms = await clients.request_json(
         "POST",
         f"{eng.cfg.agents_url}/score-all",
-        json={"idea_text": idea_text, "profile": profile, "evidence": evidence, "estimated_hours": hours},
+        json={
+            "idea_text": idea_text,
+            "profile": profile,
+            "evidence": evidence,
+            "estimated_hours": hours,
+            "niches": niches,
+        },
         timeout=60.0,
     )
     scores: list[dict[str, Any]] = data["scores"] if isinstance(data, dict) else data
     usage = data.get("usage", {}) if isinstance(data, dict) else {}
+    scorer_calls = data.get("calls", []) if isinstance(data, dict) else []
     abstained = sum(1 for s in scores if s.get("abstained"))
-    return StepResult(
-        {"scores": scores},
-        [
-            Call(
-                "llm_call",
-                "validation_scorers",
-                f"Scored {len(scores)} dimensions ({abstained} abstained)",
-                tool="agents.score_all",
-                model=_model_of(scores),
-                latency_ms=ms,
-                **usage_fields(usage),
+    calls = [
+        Call(
+            "llm_call",
+            "validation_scorers",
+            f"Scored {len(scores)} dimensions in parallel ({abstained} abstained)",
+            tool="agents.score_all",
+            model=_model_of(scores),
+            latency_ms=ms,
+            payload={"scorers": scorer_calls} if scorer_calls else None,
+            **usage_fields(usage),
+        )
+    ]
+    for c in scorer_calls:
+        if c.get("error"):
+            calls.append(
+                Call(
+                    "decision",
+                    str(c["agent"]),
+                    str(c.get("message") or c["error"]),
+                    tool="scorer.score",
+                    latency_ms=int(c.get("latency_ms", 0)),
+                    error=str(c["error"]),
+                )
             )
-        ],
+    return StepResult(
+        {"scores": scores, "features": data.get("features", {}) if isinstance(data, dict) else {}}, calls
     )
 
 
@@ -207,6 +259,7 @@ async def validate_core(
         cacheable=True,
     )
     evidence = ev["evidence"]
+    niches = ev.get("niches", [])
 
     factor = clarify.scope_factor(run.answers)
     est = (
@@ -232,12 +285,13 @@ async def validate_core(
         f"{prefix}scorers",
         "scorers",
         "validation_scorers",
-        lambda: scorers_step(eng, context, p, evidence, hours),
+        lambda: scorers_step(eng, context, p, evidence, hours, niches),
         inputs={
             "context": context,
             "profile": p,
             "evidence": [e["evidence_id"] for e in evidence],
             "hours": hours,
+            "niches": [(n.get("name"), n.get("trend_slope")) for n in niches],
         },
         cacheable=True,
     )

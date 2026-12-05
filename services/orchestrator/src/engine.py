@@ -181,9 +181,11 @@ class Engine:
         run.tokens_in += call.tokens_in
         run.tokens_out += call.tokens_out
         run.pages += call.pages
+        if call.error:
+            error = call.error
         event = self.emit(
             run,
-            call.kind,
+            "error" if call.error else call.kind,
             call.message,
             stage=call.stage or stage,
             agent=call.agent,

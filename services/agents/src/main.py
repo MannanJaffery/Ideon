@@ -2,18 +2,14 @@
 
 from __future__ import annotations
 
-import asyncio
 import os
 from typing import Any
 
-import httpx
 from fastapi import FastAPI, HTTPException, Response
 from ideon_schemas import (
     ClaimCheckItem,
     ClaimCheckRequest,
     ClaimCheckResponse,
-    DimensionName,
-    DimensionScore,
     EvidenceItem,
     StudentProfile,
 )
@@ -26,6 +22,7 @@ from .debate import resolve_round, run_debate
 from .generators import run_gap_analyst, run_ideator, run_skeptic
 from .llm import UsageMeter
 from .rails import RAIL_STATS, check_input_rail
+from .scoring import score_all
 
 SCORER_URL = os.getenv("SCORER_URL", "http://scorer:8005")
 MAX_DEBATE_ROUNDS = 3
@@ -44,7 +41,8 @@ class ScoreAllRequest(BaseModel):
     idea_text: str
     profile: StudentProfile
     evidence: list[EvidenceItem]
-    estimated_hours: float = 80.0
+    estimated_hours: float = Field(default=80.0, gt=0, le=10000)
+    niches: list[dict[str, Any]] | None = None
 
 
 class CheckWithPoolRequest(BaseModel):
@@ -125,70 +123,7 @@ def metrics() -> Response:
     return Response(content="\n".join(lines) + "\n", media_type="text/plain; version=0.0.4")
 
 
-async def _score_one(
-    client: httpx.AsyncClient,
-    dim: DimensionName,
-    req: ScoreAllRequest,
-    features: dict[str, float | int | str | bool],
-) -> DimensionScore:
-    payload = {
-        "dimension": dim.value,
-        "rubric_version": "v3",
-        "idea_text": req.idea_text,
-        "evidence": [e.model_dump(mode="json") for e in req.evidence],
-        "features": features,
-    }
-    try:
-        resp = await client.post(f"{SCORER_URL}/score", json=payload, timeout=10.0)
-        if resp.status_code == 200:
-            ds = DimensionScore.model_validate(resp.json())
-            if not ds.evidence_ids:
-                ds.abstained = True
-                ds.confidence = 0.0
-            return ds
-    except Exception:
-        pass
-
-    ev_ids = [e.evidence_id for e in req.evidence[:2]]
-    if not ev_ids:
-        return DimensionScore(
-            dimension=dim,
-            score=0.0,
-            confidence=0.0,
-            evidence_ids=[],
-            features=features,
-            reason="Abstaining: no KB evidence IDs available.",
-            rubric_version=f"{dim.value}@v3",
-            model="local-fallback",
-            abstained=True,
-        )
-    score_val = 3.5
-    if dim == DimensionName.FEASIBILITY:
-        ratio = req.estimated_hours / max(1.0, req.profile.total_available_hours)
-        score_val = 4.5 if ratio <= 0.7 else (3.0 if ratio <= 1.0 else 1.5)
-    return DimensionScore(
-        dimension=dim,
-        score=score_val,
-        confidence=0.75,
-        evidence_ids=ev_ids,
-        features=features,
-        reason=f"Scored {dim.value} using {len(ev_ids)} KB citations.",
-        rubric_version=f"{dim.value}@v3",
-        model="scorer-lora@v2",
-    )
-
-
-@app.post("/score-all", response_model=list[DimensionScore])
-async def score_all_dimensions(req: ScoreAllRequest) -> list[DimensionScore]:
-    """M9: Run all dimension scorers in parallel with computed KB features."""
-    n_sources = len({e.card_id for e in req.evidence})
-    n_platforms = len({e.source for e in req.evidence})
-    hours_ratio = round(req.estimated_hours / max(1.0, req.profile.total_available_hours), 2)
-    features: dict[str, float | int | str | bool] = {
-        "n_sources": n_sources,
-        "n_platforms": n_platforms,
-        "hours_ratio": hours_ratio,
-    }
-    async with httpx.AsyncClient() as client:
-        tasks = [_score_one(client, dim, req, features) for dim in DimensionName]
-        return list(await asyncio.gather(*tasks))
+@app.post("/score-all")
+async def score_all_dimensions(req: ScoreAllRequest) -> dict[str, Any]:
+    """M9: five scorer groups in parallel with features computed from evidence, niches and the profile."""
+    return await score_all(req.idea_text, req.profile, req.evidence, req.estimated_hours, req.niches)

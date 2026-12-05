@@ -98,12 +98,12 @@ def test_settings_defaults_cover_every_service(monkeypatch: pytest.MonkeyPatch) 
         if name.endswith("_URL") and name != "DATABASE_URL":
             monkeypatch.delenv(name)
     s = GatewaySettings()
-    assert s.kb_url == "http://localhost:8003"
-    assert s.tool_layer_url == "http://localhost:8002"
-    assert s.scouts_url == "http://localhost:8008"
-    assert s.agents_url == "http://localhost:8004"
-    assert s.scorer_url == "http://localhost:8005"
-    assert s.orchestrator_url == "http://localhost:8001"
+    assert s.kb_url == "http://kb:8003"
+    assert s.tool_layer_url == "http://tool-layer:8002"
+    assert s.scouts_url == "http://scouts:8008"
+    assert s.agents_url == "http://agents:8004"
+    assert s.scorer_url == "http://scorer:8005"
+    assert s.orchestrator_url == "http://orchestrator:8001"
     assert set(s.service_endpoints()) == {
         "orchestrator",
         "tool-layer",

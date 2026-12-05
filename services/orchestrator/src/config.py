@@ -51,15 +51,15 @@ def _prices() -> dict[str, tuple[float, float]]:
 
 @dataclass
 class OrchestratorSettings:
-    kb_url: str = field(default_factory=lambda: _env("KB_URL", "http://localhost:8003"))
-    tool_layer_url: str = field(default_factory=lambda: _env("TOOL_LAYER_URL", "http://localhost:8002"))
-    agents_url: str = field(default_factory=lambda: _env("AGENTS_URL", "http://localhost:8004"))
-    verdict_url: str = field(default_factory=lambda: _env("VERDICT_URL", "http://localhost:8006"))
-    agentops_url: str = field(default_factory=lambda: _env("AGENTOPS_URL", "http://localhost:8007"))
-    scouts_url: str = field(default_factory=lambda: _env("SCOUTS_URL", "http://localhost:8008"))
-    gateway_url: str = field(default_factory=lambda: _env("GATEWAY_URL", "http://localhost:8000"))
+    kb_url: str = field(default_factory=lambda: _env("KB_URL", "http://kb:8003"))
+    tool_layer_url: str = field(default_factory=lambda: _env("TOOL_LAYER_URL", "http://tool-layer:8002"))
+    agents_url: str = field(default_factory=lambda: _env("AGENTS_URL", "http://agents:8004"))
+    verdict_url: str = field(default_factory=lambda: _env("VERDICT_URL", "http://verdict:8006"))
+    agentops_url: str = field(default_factory=lambda: _env("AGENTOPS_URL", "http://agentops:8007"))
+    scouts_url: str = field(default_factory=lambda: _env("SCOUTS_URL", "http://scouts:8008"))
+    gateway_url: str = field(default_factory=lambda: _env("GATEWAY_URL", "http://gateway:8000"))
     internal_token: str = field(default_factory=lambda: _env("INTERNAL_TOKEN", "dev-internal-token"))
-    redis_url: str = field(default_factory=lambda: _env("REDIS_URL", "redis://localhost:6379/0"))
+    redis_url: str = field(default_factory=lambda: _env("REDIS_URL", "redis://redis:6379/0"))
     state_dir: str = field(
         default_factory=lambda: _env("STATE_DIR", os.path.join(tempfile.gettempdir(), "ideon_state"))
     )
