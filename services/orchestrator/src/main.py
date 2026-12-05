@@ -2,15 +2,13 @@
 
 from __future__ import annotations
 
-import asyncio
-import json
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
 
 import httpx
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from ideon_schemas import StudentProfile
 from pydantic import BaseModel, Field
@@ -85,23 +83,21 @@ def ready() -> dict[str, str]:
 @app.post("/discover")
 async def start_discover(req: DiscoverStartRequest) -> dict[str, Any]:
     eng = get_engine()
+    if eng.get(req.run_id) is not None:
+        raise HTTPException(status_code=409, detail="run_id already exists")
     run = eng.new_run(req.run_id, "discover", req.profile.user_id, req.model_dump(mode="json"))
-    await eng.execute(run)
-    return {"run_id": run.run_id, "status": run.status.value, "result": run.result}
+    eng.launch(run)
+    return {"run_id": run.run_id, "status": run.status.value}
 
 
 @app.post("/validate")
 async def start_validate(req: ValidateStartRequest) -> dict[str, Any]:
     eng = get_engine()
+    if eng.get(req.run_id) is not None:
+        raise HTTPException(status_code=409, detail="run_id already exists")
     run = eng.new_run(req.run_id, "validate", req.profile.user_id, req.model_dump(mode="json"))
-    await eng.execute(run)
-    return {
-        "run_id": run.run_id,
-        "status": run.status.value,
-        "cost_usd": run.cost_usd,
-        "pending_approval": run.pending_approval,
-        "result": run.result,
-    }
+    eng.launch(run)
+    return {"run_id": run.run_id, "status": run.status.value}
 
 
 @app.get("/runs/{run_id}")
@@ -110,15 +106,18 @@ def get_run(run_id: str) -> dict[str, Any]:
 
 
 @app.get("/runs/{run_id}/events")
-async def stream_events(run_id: str) -> StreamingResponse:
+async def stream_events(run_id: str, request: Request) -> StreamingResponse:
+    """Replay past events, then stream live ones (heartbeat comments); ends after the ``done`` event."""
     run = _run_or_404(run_id)
-
-    async def gen() -> Any:
-        for ev in list(run.events):
-            yield f"id: {ev['seq']}\ndata: {json.dumps(ev)}\n\n"
-            await asyncio.sleep(0)
-
-    return StreamingResponse(gen(), media_type="text/event-stream")
+    try:
+        last_id = int(request.headers.get("last-event-id", "0"))
+    except ValueError:
+        last_id = 0
+    return StreamingResponse(
+        get_engine().event_stream(run, last_event_id=last_id),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 @app.post("/runs/{run_id}/answer")
@@ -134,6 +133,7 @@ async def approve_run(run_id: str, payload: ApprovePayload) -> dict[str, Any]:
     run = _run_or_404(run_id)
     if run.status != RunStatus.WAITING_APPROVAL:
         raise HTTPException(status_code=409, detail=f"Run is {run.status.value}, not waiting for approval")
+    get_engine().approve(run, payload.approved)
     return {"run_id": run_id, "status": run.status.value}
 
 

@@ -37,6 +37,18 @@ def _timeouts() -> dict[str, float]:
     return base
 
 
+def _prices() -> dict[str, tuple[float, float]]:
+    """USD per 1M (input, output) tokens. MODEL_PRICES_JSON={"model": [in, out]} overrides/extends."""
+    table: dict[str, tuple[float, float]] = {
+        "llama-3.3-70b-versatile": (0.59, 0.79),
+        "llama-3.1-8b-instant": (0.05, 0.08),
+        "default": (0.59, 0.79),
+    }
+    for model, pair in json.loads(_env("MODEL_PRICES_JSON", "{}")).items():
+        table[model] = (float(pair[0]), float(pair[1]))
+    return table
+
+
 @dataclass
 class OrchestratorSettings:
     kb_url: str = field(default_factory=lambda: _env("KB_URL", "http://localhost:8003"))
@@ -51,11 +63,40 @@ class OrchestratorSettings:
     state_dir: str = field(
         default_factory=lambda: _env("STATE_DIR", os.path.join(tempfile.gettempdir(), "ideon_state"))
     )
+    # Per-run budgets (a step whose estimated spend would cross a limit needs human approval).
+    max_cost_usd: float = field(
+        default_factory=lambda: _float("MAX_COST_USD", _float("MAX_COST_USD_PER_RUN", 0.25))
+    )
+    max_tokens: int = field(default_factory=lambda: _int("MAX_TOKENS", 60000))
+    max_pages: int = field(default_factory=lambda: _int("MAX_PAGES", 20))
+    max_steps: int = field(default_factory=lambda: _int("MAX_STEPS", 80))
+    page_cost_usd: float = field(default_factory=lambda: _float("PAGE_COST_USD", 0.0))
+    model_prices: dict[str, tuple[float, float]] = field(default_factory=_prices)
+    heartbeat_seconds: float = field(default_factory=lambda: _float("SSE_HEARTBEAT_SECONDS", 15.0))
     step_timeouts: dict[str, float] = field(default_factory=_timeouts)
     default_step_timeout: float = field(default_factory=lambda: _float("STEP_TIMEOUT_DEFAULT", 60.0))
     retry_attempts: int = field(default_factory=lambda: _int("RETRY_ATTEMPTS", 3))
     retry_base_delay: float = field(default_factory=lambda: _float("RETRY_BASE_DELAY", 0.4))
     retry_factor: float = field(default_factory=lambda: _float("RETRY_FACTOR", 2.0))
+
+    def price_for(self, model: str | None) -> tuple[float, float]:
+        """(input, output) USD per 1M tokens. Local/offline components cost nothing."""
+        if not model:
+            return self.model_prices["default"]
+        name = model.removeprefix("groq/")
+        if name in self.model_prices:
+            return self.model_prices[name]
+        if "offline" in name or name.startswith(("local", "scorer-lora", "heuristic")):
+            return (0.0, 0.0)
+        return self.model_prices["default"]
+
+    def limits(self) -> dict[str, float]:
+        return {
+            "cost_usd": self.max_cost_usd,
+            "tokens": float(self.max_tokens),
+            "pages": float(self.max_pages),
+            "steps": float(self.max_steps),
+        }
 
     def timeout_for(self, step: str) -> float:
         key = step.split(":")[-1]

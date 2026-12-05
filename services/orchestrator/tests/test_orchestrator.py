@@ -31,7 +31,8 @@ async def test_validate_endpoint_and_run_view(engine: Engine, world: World) -> N
     }
     async with api() as client:
         resp = await client.post("/validate", json=body)
-        assert resp.status_code == 200 and resp.json()["status"] == "completed"
+        assert resp.status_code == 200 and resp.json()["status"] == "running"
+        await engine.tasks["run_api"]
         run = (await client.get("/runs/run_api")).json()
         assert run["workflow"] == "validate" and run["status"] == "completed"
         assert run["result"]["idea_id"] == "idea_api" and "step_outputs" not in run
@@ -44,6 +45,7 @@ async def test_answer_and_approve_conflict_when_not_waiting(engine: Engine, worl
     body = {"run_id": "run_c", "idea_id": "i", "title": "T", "idea_text": IDEA_TEXT, "profile": PROFILE}
     async with api() as client:
         await client.post("/validate", json=body)
+        await engine.tasks["run_c"]
         assert (await client.post("/runs/run_c/answer", json={"answer": "x"})).status_code == 409
         assert (await client.post("/runs/run_c/approve", json={"approved": True})).status_code == 409
         cancelled = await client.post("/runs/run_c/cancel")

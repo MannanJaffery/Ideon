@@ -23,6 +23,8 @@ class Call:
     stage: str | None = None  # overrides the step stage for this call (e.g. "stability")
     fallback: bool = False
     payload: dict[str, Any] | None = None
+    # Per-model token usage reported by a service (model -> {"tokens_in": n, "tokens_out": n}).
+    usage_models: dict[str, dict[str, int]] = field(default_factory=dict)
 
 
 @dataclass
@@ -37,3 +39,12 @@ class StepFailure(Exception):
 
 class RunCancelled(Exception):
     """Raised inside a workflow when cancellation was requested."""
+
+
+class WaitApproval(Exception):
+    """The next step would exceed a run budget; the run pauses until a human approves or declines."""
+
+    def __init__(self, step: str, pending: dict[str, Any]) -> None:
+        super().__init__(pending.get("reason", "approval required"))
+        self.step = step
+        self.pending = pending

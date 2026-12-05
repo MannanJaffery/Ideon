@@ -3,15 +3,16 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from typing import Any
 
 from ideon_schemas import TraceKind, TraceRecord
 
-from . import clients
+from . import budget, clients
 from .config import OrchestratorSettings, settings
-from .models import Call, RunCancelled, StepFailure, StepResult
+from .models import Call, RunCancelled, StepFailure, StepResult, WaitApproval
 from .retry import ServiceError, retry_async
 from .state import TERMINAL_STATUSES, InvalidTransition, RunState, RunStatus
 from .store import StateStore
@@ -39,11 +40,14 @@ class Engine:
         self.workflows: Mapping[str, Workflow] = workflows or {}
         self.runs: dict[str, RunState] = {}
         self.tasks: dict[str, asyncio.Task[None]] = {}
+        self._subscribers: dict[str, list[asyncio.Queue[dict[str, Any]]]] = {}
         self._background: set[asyncio.Task[Any]] = set()
 
     # ----- registry & persistence ----------------------------------------------------------------
     def new_run(self, run_id: str, workflow: str, user_id: str, request: dict[str, Any]) -> RunState:
         run = RunState(run_id=run_id, workflow=workflow, user_id=user_id, request=request)
+        run.limits = self.cfg.limits()
+        run.budget_usd = run.limits["cost_usd"]
         self.runs[run_id] = run
         self.save(run)
         return run
@@ -66,7 +70,59 @@ class Engine:
 
     # ----- events & traces -----------------------------------------------------------------------
     def emit(self, run: RunState, type_: str, message: str, **fields: Any) -> dict[str, Any]:
-        return run.add_event(type_, message, **fields)
+        """Append an event and push it to every live subscriber (SSE) immediately."""
+        event = run.add_event(type_, message, **fields)
+        for queue in self._subscribers.get(run.run_id, []):
+            queue.put_nowait(event)
+        return event
+
+    @staticmethod
+    def format_sse(event: dict[str, Any]) -> str:
+        return "id: " + str(event["seq"]) + "\ndata: " + json.dumps(event) + "\n\n"
+
+    async def event_stream(
+        self, run: RunState, last_event_id: int = 0, heartbeat: float | None = None
+    ) -> AsyncIterator[str]:
+        """Replay stored events, then stream live ones; heartbeat comments keep the connection open.
+
+        Subscribes before reading the stored events and de-duplicates by ``seq`` so nothing is lost or
+        repeated. Ends after the ``done`` event.
+        """
+        interval = heartbeat if heartbeat is not None else self.cfg.heartbeat_seconds
+        queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+        self._subscribers.setdefault(run.run_id, []).append(queue)
+        sent = last_event_id
+        try:
+            for event in list(run.events):
+                if event["seq"] > sent:
+                    sent = event["seq"]
+                    yield self.format_sse(event)
+                if event["type"] == "done":
+                    return
+            while True:
+                try:
+                    event = await asyncio.wait_for(queue.get(), timeout=interval)
+                except TimeoutError:
+                    if run.is_terminal and not self._has_pending(queue):
+                        return
+                    yield ": heartbeat\n\n"
+                    continue
+                if event["seq"] <= sent:
+                    continue
+                sent = event["seq"]
+                yield self.format_sse(event)
+                if event["type"] == "done":
+                    return
+        finally:
+            subs = self._subscribers.get(run.run_id, [])
+            if queue in subs:
+                subs.remove(queue)
+            if not subs:
+                self._subscribers.pop(run.run_id, None)
+
+    @staticmethod
+    def _has_pending(queue: asyncio.Queue[dict[str, Any]]) -> bool:
+        return not queue.empty()
 
     def _spawn(self, coro: Awaitable[Any]) -> None:
         task = asyncio.ensure_future(coro)
@@ -114,7 +170,7 @@ class Engine:
         self._spawn(self._send_trace(record))
 
     def cost_for(self, call: Call) -> float:
-        return 0.0
+        return budget.call_cost(self.cfg, call)
 
     def record_call(
         self, run: RunState, stage: str, call: Call, retries: int = 0, error: str | None = None
@@ -179,6 +235,11 @@ class Engine:
         if name in run.step_outputs:
             return run.step_outputs[name]  # type: ignore[no-any-return]
         self.check_cancel(run)
+        est = budget.ESTIMATES.get(name.split(":")[-1])
+        if est is not None and name not in run.approved_steps:
+            reasons = budget.exceeded(run, est, self.cfg)
+            if reasons:
+                raise WaitApproval(name, budget.pending_approval(run, name, est, reasons, self.cfg))
         self.emit(run, "stage", f"Starting {stage}", stage=stage, agent=agent)
         limit = timeout if timeout is not None else self.cfg.timeout_for(name)
 
@@ -223,6 +284,10 @@ class Engine:
             await workflow(self, run)
         except RunCancelled:
             self._finish_cancelled(run)
+        except WaitApproval as pause:
+            run.pending_approval = pause.pending
+            self.emit(run, "approval", pause.pending["reason"], payload=pause.pending)
+            self.set_status(run, RunStatus.WAITING_APPROVAL)
         except asyncio.CancelledError:
             if run.cancel_requested:
                 self._finish_cancelled(run)
@@ -248,6 +313,24 @@ class Engine:
         task = asyncio.ensure_future(self.execute(run))
         self.tasks[run.run_id] = task
         return task
+
+    def approve(self, run: RunState, approved: bool) -> RunState:
+        """Resolve a pending approval: approved resumes only remaining steps; declined ends the run."""
+        if run.status != RunStatus.WAITING_APPROVAL or run.pending_approval is None:
+            raise InvalidTransition(run.status, RunStatus.RUNNING)
+        pending = run.pending_approval
+        if not approved:
+            self.emit(run, "decision", f"Approval declined for {pending['action']}; ending run")
+            self.finish(run, RunStatus.DECLINED)
+            return run
+        step = str(pending["step"])
+        est = budget.ESTIMATES.get(step.split(":")[-1], budget.Estimate())
+        run.approved_steps.append(step)
+        budget.extend_limits(run, est, self.cfg)
+        self.emit(run, "decision", f"Approved {pending['action']}; budget raised to ${run.budget_usd:.4f}")
+        self.set_status(run, RunStatus.RUNNING)
+        self.launch(run)
+        return run
 
     async def cancel(self, run_id: str) -> RunState | None:
         run = self.get(run_id)

@@ -19,6 +19,17 @@ def _model_of(scores: list[dict[str, Any]]) -> str | None:
     return ", ".join(models) if models else None
 
 
+def usage_fields(usage: dict[str, Any]) -> dict[str, Any]:
+    """Token counts reported by a service (``tokens_in``/``tokens_out`` and optional per-model split)."""
+    models = {
+        str(m): {"tokens_in": int(u.get("tokens_in", 0)), "tokens_out": int(u.get("tokens_out", 0))}
+        for m, u in (usage.get("models") or {}).items()
+    }
+    tokens_in = sum(u["tokens_in"] for u in models.values()) if models else int(usage.get("tokens_in", 0))
+    tokens_out = sum(u["tokens_out"] for u in models.values()) if models else int(usage.get("tokens_out", 0))
+    return {"tokens_in": tokens_in, "tokens_out": tokens_out, "usage_models": models}
+
+
 def _clean_text(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
@@ -92,9 +103,8 @@ async def scorers_step(
                 f"Scored {len(scores)} dimensions ({abstained} abstained)",
                 tool="agents.score_all",
                 model=_model_of(scores),
-                tokens_in=int(usage.get("tokens_in", 0)),
-                tokens_out=int(usage.get("tokens_out", 0)),
                 latency_ms=ms,
+                **usage_fields(usage),
             )
         ],
     )
@@ -332,7 +342,7 @@ async def discover_workflow(eng: Engine, run: RunState) -> None:
     if len(evidence) < 3:
 
         async def scout_fn() -> StepResult:
-            _, ms = await clients.request_json(
+            scouted_resp, ms = await clients.request_json(
                 "POST",
                 f"{eng.cfg.scouts_url}/scout",
                 json={
@@ -355,7 +365,7 @@ async def discover_workflow(eng: Engine, run: RunState) -> None:
                         f"On-demand scouting added evidence ({len(found)} items now)",
                         tool="scouts.scout",
                         latency_ms=ms + ms2,
-                        pages=24,
+                        pages=int(scouted_resp.get("fetched", 0)) if isinstance(scouted_resp, dict) else 0,
                     )
                 ],
             )
@@ -392,9 +402,9 @@ async def discover_workflow(eng: Engine, run: RunState) -> None:
                     "ideator_skeptic_debate",
                     f"Debate produced {len(data.get('ideas', []))} surviving ideas",
                     tool="agents.generate",
-                    tokens_in=int(usage.get("tokens_in", 0)),
-                    tokens_out=int(usage.get("tokens_out", 0)),
+                    model=", ".join(sorted(usage.get("models", {}))) or None,
                     latency_ms=ms,
+                    **usage_fields(usage),
                 )
             ],
         )

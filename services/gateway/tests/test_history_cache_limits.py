@@ -111,30 +111,35 @@ def test_versions_and_compare_diff(client: TestClient) -> None:
     assert {i["id"]: i["source"] for i in listing} == {"idea_a": "own", "idea_b": "generated"}
 
 
-def test_discover_persists_generated_ideas(client: TestClient, mock_http: Callable[..., Any]) -> None:
+def test_discover_returns_immediately_and_orchestrator_persists_generated_ideas(
+    client: TestClient, mock_http: Callable[..., Any]
+) -> None:
     headers = register(client, "alice@ideon.dev")
     client.put("/profile", headers=headers, json=PROFILE)
-    result = {
-        "niches": [],
-        "ideas": [
-            {
-                "idea_id": f"gen_{i}",
-                "title": f"Generated {i}",
-                "text": f"Generated idea text {i}",
-                "evidence_ids": ["card_1#c0"],
-                "estimated_hours": 40,
-                "debate_log": [],
-                "verdict": make_verdict(f"gen_{i}", run_id="run_d").model_dump(mode="json"),
-            }
-            for i in (1, 2)
-        ],
-    }
-    mock_http(
-        lambda r: httpx.Response(200, json={"run_id": "run_d", "status": "completed", "result": result}),
-        runs_routes,
-    )
+    sent: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(request.content))
+        return httpx.Response(200, json={"run_id": sent[-1]["run_id"], "status": "running"})
+
+    mock_http(handler, runs_routes)
     resp = client.post("/discover", headers=headers, json={"niche_wish": "devtools"})
     assert resp.status_code == 200
+    assert resp.json() == {"run_id": sent[0]["run_id"], "status": "running"}
+    assert sent[0]["profile"]["user_id"] == user_id_from_headers(headers)
+    assert client.get("/ideas", headers=headers).json() == []  # nothing stored until the run finishes
+
+    # When the discover run finishes the orchestrator stores every ranked idea as source=generated.
+    token = {"X-Internal-Token": settings.internal_token}
+    for i in (1, 2):
+        body = {
+            "user_id": user_id_from_headers(headers),
+            "title": f"Generated {i}",
+            "idea_text": f"Generated idea text {i}",
+            "source": "generated",
+            "result": make_verdict(f"gen_{i}", run_id=sent[0]["run_id"]).model_dump(mode="json"),
+        }
+        assert client.post("/internal/persist", json=body, headers=token).status_code == 200
     listing = client.get("/ideas", headers=headers).json()
     assert sorted(i["id"] for i in listing) == ["gen_1", "gen_2"]
     assert all(i["source"] == "generated" and i["latest_verdict"] for i in listing)
@@ -171,10 +176,10 @@ def test_validate_cache_key_uses_live_versions_and_cache_hit(
 ) -> None:
     cache._memory.clear()  # noqa: SLF001
     headers = register(client, "alice@ideon.dev")
+    uid = user_id_from_headers(headers)
     client.put("/profile", headers=headers, json=PROFILE)
 
     state = {"engine": "m11@v7", "rubrics": "rub123", "prompts": "prm456"}
-    verdict = make_verdict("idea_v", run_id="run_v").model_dump(mode="json")
 
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.port == 8006:
@@ -183,23 +188,32 @@ def test_validate_cache_key_uses_live_versions_and_cache_hit(
             return httpx.Response(
                 200, json={"bundle": {"rubrics": state["rubrics"], "prompts": state["prompts"]}}
             )
-        sent = json.loads(request.content)
-        result = {**verdict, "idea_id": sent["idea_id"]}
-        return httpx.Response(200, json={"run_id": "run_v", "status": "completed", "result": result})
+        return httpx.Response(200, json={"run_id": "run_v", "status": "running"})
 
     mock_http(handler, runs_routes, versions)
-    body = {"title": "Cached idea", "idea_text": "An idea that will be cached", "idea_id": "idea_v"}
+    token = {"X-Internal-Token": settings.internal_token}
+
+    def orchestrator_finishes(user: str, idea_id: str, text: str) -> None:
+        """What the orchestrator does at the end of a validate run."""
+        result = make_verdict(idea_id, run_id="run_v").model_dump(mode="json")
+        body = {"user_id": user, "title": "Cached idea", "idea_text": text, "result": result, "cache": True}
+        assert client.post("/internal/persist", json=body, headers=token).status_code == 200
+
+    text = "An idea that will be cached"
+    body = {"title": "Cached idea", "idea_text": text, "idea_id": "idea_v"}
     first = client.post("/validate", headers=headers, json=body).json()
-    assert first["cache_hit"] is False and first["result"]["version"] == 1
+    assert first == {"run_id": first["run_id"], "status": "running", "cache_hit": False}
+    orchestrator_finishes(uid, "idea_v", text)
     second = client.post("/validate", headers=headers, json=body).json()
     assert second["cache_hit"] is True and second["status"] == "completed"
-    assert second["result"]["idea_id"] == "idea_v"
+    assert second["result"]["idea_id"] == "idea_v" and second["result"]["version"] == 1
 
     # Changing any real version component invalidates the cache.
     state["prompts"] = "prm999"
     versions.reset_cache()
-    third = client.post("/validate", headers=headers, json=body).json()
-    assert third["cache_hit"] is False
+    assert client.post("/validate", headers=headers, json=body).json()["cache_hit"] is False
+    orchestrator_finishes(uid, "idea_v", text)
+    assert client.post("/validate", headers=headers, json=body).json()["cache_hit"] is True
     # A profile change bumps profile_version and invalidates as well.
     client.put("/profile", headers=headers, json={**PROFILE, "hours_per_week": 12})
     assert client.post("/validate", headers=headers, json=body).json()["cache_hit"] is False
@@ -208,6 +222,8 @@ def test_validate_cache_key_uses_live_versions_and_cache_hit(
     client.put("/profile", headers=bob, json=PROFILE)
     other = client.post("/validate", headers=bob, json={**body, "idea_id": "idea_other"}).json()
     assert other["cache_hit"] is False
+    # Re-using someone else's idea_id is rejected.
+    assert client.post("/validate", headers=bob, json=body).status_code == 404
 
 
 def test_cache_key_components() -> None:

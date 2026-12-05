@@ -6,7 +6,7 @@ import uuid
 from typing import Any
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
@@ -17,7 +17,7 @@ from ..db import ApprovalRow, IdeaRow, get_db
 from ..repositories.run_repo import RunRepository
 from ..repositories.user_repo import UserRepository
 from ..services.auth_service import get_current_user_id, get_stream_user_id
-from ..services.persistence import cache_validate_result, persist_result, verdict_cache_key
+from ..services.persistence import verdict_cache_key
 from ..services.validation import ID_RX, clean_text
 
 router = APIRouter(tags=["runs"])
@@ -117,12 +117,7 @@ async def start_discover(
         "/discover",
         json={"run_id": run_id, "profile": profile.model_dump(mode="json"), "niche_wish": req.niche_wish},
     )
-    result = data.get("result") or {}
-    for idea in result.get("ideas", []):
-        verdict = idea.get("verdict")
-        if verdict:
-            idea["verdict"] = persist_result(db, user_id, idea["title"], idea["text"], "generated", verdict)
-    return data  # type: ignore[no-any-return]
+    return {"run_id": run_id, "status": data.get("status", "running")}
 
 
 @router.post("/validate")
@@ -162,11 +157,9 @@ async def start_validate(
             "profile": profile.model_dump(mode="json"),
         },
     )
-    data["cache_hit"] = False
-    if data.get("result"):
-        data["result"] = persist_result(db, user_id, req.title, req.idea_text, "own", data["result"])
-        await cache_validate_result(db, user_id, req.idea_text, data["result"])
-    return data  # type: ignore[no-any-return]
+    # The orchestrator works in the background and stores the verdict (and fills the cache) through
+    # /internal/persist when the run completes; the UI follows progress over SSE.
+    return {"run_id": run_id, "status": data.get("status", "running"), "cache_hit": False}
 
 
 @router.get("/runs/{run_id}")
@@ -180,14 +173,18 @@ async def get_run_status(
 @router.get("/runs/{run_id}/events")
 async def stream_run_events(
     run_id: str,
+    last_event_id: str | None = Header(default=None),
     user_id: str = Depends(get_stream_user_id),
     db: Session = Depends(get_db),
 ) -> StreamingResponse:
     _require_owner(db, run_id, user_id)
 
+    upstream_headers = {"last-event-id": last_event_id} if last_event_id else {}
+
     async def event_stream() -> Any:
         async with httpx.AsyncClient(timeout=None) as client:
-            async with client.stream("GET", f"{settings.orchestrator_url}/runs/{run_id}/events") as resp:
+            url = f"{settings.orchestrator_url}/runs/{run_id}/events"
+            async with client.stream("GET", url, headers=upstream_headers) as resp:
                 async for chunk in resp.aiter_bytes():
                     yield chunk
 
