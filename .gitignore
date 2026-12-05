@@ -41,6 +41,10 @@ models/
 !/data/snapshots/
 **/data/kb/
 /services/*/data/
+!jobs/finetune/data/
+jobs/finetune/train_config.json
+train_run.json
+outputs/
 traces/*.jsonl
 !traces/.gitkeep
 
