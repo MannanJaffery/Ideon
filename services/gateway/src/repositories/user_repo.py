@@ -22,6 +22,7 @@ class UserRepository:
         user = UserRow(id=user_id, email=email, password_hash=password_hash)
         profile = ProfileRow(user_id=user_id)
         self.db.add(user)
+        self.db.flush()  # parent first: no ORM relationship orders the inserts
         self.db.add(profile)
         self.db.commit()
         self.db.refresh(user)

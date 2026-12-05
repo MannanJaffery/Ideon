@@ -6,7 +6,18 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import JSON, DateTime, Engine, Float, ForeignKey, Integer, String, Text, create_engine
+from sqlalchemy import (
+    JSON,
+    DateTime,
+    Engine,
+    Float,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    create_engine,
+    event,
+)
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
 from .config import settings
@@ -118,7 +129,14 @@ def _is_sqlite(url: str) -> bool:
 def make_engine(database_url: str | None = None) -> Engine:
     url = database_url or settings.database_url
     connect_args = {"check_same_thread": False} if _is_sqlite(url) else {}
-    return create_engine(url, connect_args=connect_args, future=True, pool_pre_ping=not _is_sqlite(url))
+    engine = create_engine(url, connect_args=connect_args, future=True, pool_pre_ping=not _is_sqlite(url))
+    if _is_sqlite(url):  # enforce FKs like Postgres does, so ordering bugs show up in local runs and tests
+
+        @event.listens_for(engine, "connect")
+        def _fk_pragma(dbapi_conn: Any, _record: Any) -> None:
+            dbapi_conn.execute("PRAGMA foreign_keys=ON")
+
+    return engine
 
 
 def run_migrations(database_url: str | None = None) -> None:

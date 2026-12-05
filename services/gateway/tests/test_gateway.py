@@ -16,7 +16,7 @@ from ideon_schemas import (
 )
 
 from services.gateway.src.cache import VersionedCache
-from services.gateway.src.db import make_session_factory
+from services.gateway.src.db import UserRow, make_session_factory
 from services.gateway.src.repositories.idea_repo import IdeaRepository
 
 
@@ -68,6 +68,8 @@ def test_versioned_cache_keys_and_hits() -> None:
 def test_idea_history_and_compare() -> None:
     SessionTest = make_session_factory("sqlite:///:memory:")
     db = SessionTest()
+    db.add(UserRow(id="u_1", email="u1@ideon.dev", password_hash="x"))
+    db.commit()
     repo = IdeaRepository(db)
 
     for idx, idea_id in enumerate(["idea_a", "idea_b"], start=1):
