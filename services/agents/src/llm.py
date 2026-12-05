@@ -6,9 +6,12 @@ output stays invalid) callers fall back to clearly-marked deterministic ``*-offl
 
 from __future__ import annotations
 
+import asyncio
+import hashlib
 import json
 import logging
 import os
+import re
 import time
 from dataclasses import asdict, dataclass, field
 from typing import Any, TypeVar
@@ -20,7 +23,11 @@ logger = logging.getLogger("ideon.agents.llm")
 
 T = TypeVar("T", bound=BaseModel)
 
-DEFAULT_MODEL = "llama-3.3-70b-versatile"
+DEFAULT_MODEL = "openai/gpt-oss-120b"
+FALLBACK_MODEL = "openai/gpt-oss-20b"
+MAX_429_RETRIES = 3
+MAX_RETRY_AFTER_S = 20.0
+CACHE_MAX = 256
 OFFLINE_MODEL = "heuristic-offline"
 
 STATS: dict[str, int] = {
@@ -30,7 +37,13 @@ STATS: dict[str, int] = {
     "fallbacks": 0,
     "tokens_in": 0,
     "tokens_out": 0,
+    "rate_limited": 0,
+    "model_fallbacks": 0,
+    "cache_hits": 0,
 }
+
+_CACHE: dict[str, tuple[Any, dict[str, Any]]] = {}
+_SEM: dict[int, asyncio.Semaphore] = {}
 
 
 class LLMUnavailable(Exception):
@@ -102,6 +115,106 @@ def base_url() -> str:
     return os.getenv("GROQ_BASE_URL", "https://api.groq.com/openai/v1")
 
 
+def fallback_model_name() -> str:
+    return os.getenv("GROQ_FALLBACK_MODEL", FALLBACK_MODEL)
+
+
+def _semaphore() -> asyncio.Semaphore:
+    """Per-event-loop limit on parallel LLM calls (free tier is ~8000 TPM)."""
+    loop_id = id(asyncio.get_running_loop())
+    if loop_id not in _SEM:
+        _SEM.clear()
+        _SEM[loop_id] = asyncio.Semaphore(int(os.getenv("LLM_CONCURRENCY", "2")))
+    return _SEM[loop_id]
+
+
+def clear_cache() -> None:
+    _CACHE.clear()
+
+
+def extract_json_object(text: str) -> Any:
+    """Parse a JSON object from raw text, tolerating code fences and prose around it."""
+    text = (text or "").strip()
+    try:
+        return json.loads(text)
+    except ValueError:
+        pass
+    fence = re.search(r"```(?:json)?\s*(\{.*\})\s*```", text, re.DOTALL)
+    candidate = fence.group(1) if fence else None
+    if candidate is None:
+        brace = re.search(r"\{.*\}", text, re.DOTALL)
+        candidate = brace.group(0) if brace else text
+    return json.loads(candidate)
+
+
+def _error_text(resp: httpx.Response) -> str:
+    try:
+        return json.dumps(resp.json())[:400]
+    except ValueError:
+        return resp.text[:400]
+
+
+def _retry_after(resp: httpx.Response, attempt: int) -> float:
+    try:
+        wait = float(resp.headers.get("retry-after", ""))
+    except ValueError:
+        wait = 2.0 * (2**attempt)
+    return max(0.0, min(wait, MAX_RETRY_AFTER_S))
+
+
+async def _post(key: str, payload: dict[str, Any]) -> httpx.Response:
+    """POST one completion; honours 429 Retry-After with bounded backoff."""
+    resp: httpx.Response | None = None
+    for attempt in range(MAX_429_RETRIES + 1):
+        try:
+            async with _semaphore(), http_client() as client:
+                resp = await client.post(
+                    f"{base_url()}/chat/completions",
+                    headers={"Authorization": f"Bearer {key}"},
+                    json=payload,
+                )
+        except httpx.HTTPError as exc:
+            raise LLMUnavailable(f"{type(exc).__name__}: {exc}") from exc
+        if resp.status_code != 429 or attempt == MAX_429_RETRIES:
+            return resp
+        STATS["rate_limited"] += 1
+        await asyncio.sleep(_retry_after(resp, attempt))
+    assert resp is not None  # pragma: no cover
+    return resp
+
+
+async def _complete(
+    key: str, model: str, messages: list[dict[str, str]], max_tokens: int, temperature: float
+) -> tuple[str, int, int]:
+    """One logical completion on one model: reasoning_effort low, json mode, degrade on 400s."""
+    payload: dict[str, Any] = {
+        "model": model,
+        "messages": messages,
+        "temperature": temperature,
+        "max_tokens": max_tokens,
+        "response_format": {"type": "json_object"},
+    }
+    if model.startswith("openai/gpt-oss"):
+        payload["reasoning_effort"] = "low"
+    for _ in range(3):
+        STATS["llm_calls"] += 1
+        resp = await _post(key, payload)
+        if resp.status_code == 200:
+            body = resp.json()
+            usage = body.get("usage") or {}
+            content = (body.get("choices") or [{}])[0].get("message", {}).get("content") or ""
+            return content, int(usage.get("prompt_tokens", 0)), int(usage.get("completion_tokens", 0))
+        err = _error_text(resp)
+        if resp.status_code == 400 and "reasoning_effort" in err and "reasoning_effort" in payload:
+            payload.pop("reasoning_effort")
+            continue
+        if resp.status_code == 400 and "json_validate_failed" in err and "response_format" in payload:
+            payload.pop("response_format")  # reasoning models: retry as plain text, extract JSON ourselves
+            continue
+        raise LLMUnavailable(f"provider HTTP {resp.status_code} ({model}): {err[:160]}")
+    raise LLMUnavailable(f"provider rejected request ({model})")
+
+
 def llm_available() -> bool:
     return bool(api_key())
 
@@ -117,71 +230,77 @@ async def chat_json(
 ) -> tuple[T, AgentCall]:
     """Ask the model for JSON matching ``model_cls``; retry once on invalid output.
 
+    Tries the configured model, then ``FALLBACK_MODEL`` on provider errors. Identical calls are cached.
     Raises LLMUnavailable (no key / transport / provider error) or LLMOutputInvalid.
     """
     key = api_key()
     if not key:
         raise LLMUnavailable("GROQ_API_KEY is not set")
-    model = model_name()
+    max_tokens = max(max_tokens, 1500)  # reasoning models spend completion tokens thinking
+    primary = model_name()
+    cache_key = hashlib.sha256(
+        json.dumps([primary, system, user, temperature, model_cls.__name__]).encode()
+    ).hexdigest()
+    use_cache = os.getenv("LLM_CACHE", "1") != "0"
+    if use_cache and cache_key in _CACHE:
+        STATS["cache_hits"] += 1
+        cached, meta = _CACHE[cache_key]
+        return cached.model_copy(deep=True), AgentCall(agent=agent, model=meta["model"], message="cache hit")
+    models = [primary] + ([fallback_model_name()] if fallback_model_name() != primary else [])
     messages: list[dict[str, str]] = [
         {"role": "system", "content": system},
         {"role": "user", "content": user},
     ]
-    call = AgentCall(agent=agent, model=model)
+    call = AgentCall(agent=agent, model=primary)
     t0 = time.perf_counter()
     last_error = ""
-    for attempt in range(2):
-        STATS["llm_calls"] += 1
-        try:
-            async with http_client() as client:
-                resp = await client.post(
-                    f"{base_url()}/chat/completions",
-                    headers={"Authorization": f"Bearer {key}"},
-                    json={
-                        "model": model,
-                        "messages": messages,
-                        "temperature": temperature,
-                        "max_tokens": max_tokens,
-                        "response_format": {"type": "json_object"},
-                    },
-                )
-        except httpx.HTTPError as exc:
-            call.latency_ms = int((time.perf_counter() - t0) * 1000)
-            raise LLMUnavailable(f"{type(exc).__name__}: {exc}") from exc
-        if resp.status_code != 200:
-            call.latency_ms = int((time.perf_counter() - t0) * 1000)
-            raise LLMUnavailable(f"provider HTTP {resp.status_code}")
-        body = resp.json()
-        usage = body.get("usage") or {}
-        call.tokens_in += int(usage.get("prompt_tokens", 0))
-        call.tokens_out += int(usage.get("completion_tokens", 0))
-        STATS["tokens_in"] += int(usage.get("prompt_tokens", 0))
-        STATS["tokens_out"] += int(usage.get("completion_tokens", 0))
-        content = ""
-        try:
-            content = body["choices"][0]["message"]["content"]
-            parsed = model_cls.model_validate(json.loads(content))
-        except (KeyError, IndexError, ValueError, ValidationError) as exc:
-            last_error = f"{type(exc).__name__}: {str(exc)[:200]}"
-            STATS["llm_invalid_output"] += 1
-            if attempt == 0:
-                STATS["llm_retries"] += 1
-                call.retries = 1
-                messages = [
-                    *messages,
-                    {"role": "assistant", "content": content[:2000]},
-                    {
-                        "role": "user",
-                        "content": (
-                            "Your previous reply was not valid JSON for the required schema "
-                            f"({last_error}). Reply again with valid JSON only."
-                        ),
-                    },
-                ]
-                continue
-            call.latency_ms = int((time.perf_counter() - t0) * 1000)
-            call.error = last_error
-            raise LLMOutputInvalid(last_error) from exc
-        call.latency_ms = int((time.perf_counter() - t0) * 1000)
-        return parsed, call
-    raise LLMOutputInvalid(last_error)  # pragma: no cover - loop always returns or raises
+    provider_error: LLMUnavailable | None = None
+    for mi, model in enumerate(models):
+        call.model = model
+        if mi:
+            STATS["model_fallbacks"] += 1
+        msgs = list(messages)
+        for attempt in range(2):
+            try:
+                content, tin, tout = await _complete(key, model, msgs, max_tokens, temperature)
+            except LLMUnavailable as exc:
+                provider_error = exc
+                break
+            provider_error = None
+            call.tokens_in += tin
+            call.tokens_out += tout
+            STATS["tokens_in"] += tin
+            STATS["tokens_out"] += tout
+            try:
+                parsed = model_cls.model_validate(extract_json_object(content))
+            except (ValueError, ValidationError) as exc:
+                last_error = f"{type(exc).__name__}: {str(exc)[:200]}"
+                STATS["llm_invalid_output"] += 1
+                if attempt == 0:
+                    STATS["llm_retries"] += 1
+                    call.retries = 1
+                    msgs = [
+                        *messages,
+                        {"role": "assistant", "content": content[:2000]},
+                        {
+                            "role": "user",
+                            "content": (
+                                "Your previous reply was not valid JSON for the required schema "
+                                f"({last_error}). Reply again with valid JSON only."
+                            ),
+                        },
+                    ]
+                    continue
+                call.latency_ms = int((time.perf_counter() - t0) * 1000)
+                call.error = last_error
+                raise LLMOutputInvalid(last_error) from exc
+            else:
+                call.latency_ms = int((time.perf_counter() - t0) * 1000)
+                if use_cache and len(_CACHE) >= CACHE_MAX:
+                    _CACHE.pop(next(iter(_CACHE)))
+                if use_cache:
+                    _CACHE[cache_key] = (parsed.model_copy(deep=True), {"model": model})
+                return parsed, call
+    call.latency_ms = int((time.perf_counter() - t0) * 1000)
+    assert provider_error is not None
+    raise provider_error
