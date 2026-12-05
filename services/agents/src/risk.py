@@ -41,6 +41,10 @@ COMPANY_NAMES = frozenset(
     "openai anthropic google microsoft amazon aws meta apple facebook ibm oracle nvidia twitter linkedin "
     "youtube alphabet salesforce".split()
 )
+GENERIC_TERMS = frozenset(
+    "json yaml xml html css http https sql api url cli sdk ai llm gpt python javascript typescript "
+    "linux windows macos android ios docker kubernetes github gitlab".split()
+)
 # Conservative thresholds when no LLM judge is available; the judge sees the looser candidate set.
 DUP_MIN_SHARED, DUP_MIN_RATIO = 3, 0.35
 DUP_CAND_SHARED, DUP_CAND_RATIO = 2, 0.25
@@ -130,7 +134,12 @@ def duplicate_candidates(
     for ev in evidence:
         if not any(cue in ev.quote.lower() for cue in INCUMBENT_CUES):
             continue
-        names = [n for n in product_names(ev.quote) if n.lower() not in COMPANY_NAMES]
+        names = [
+            n
+            for n in product_names(ev.quote)
+            if n.lower() not in COMPANY_NAMES | GENERIC_TERMS
+            and not n.isupper()  # JSON, SQL, ... not products
+        ]
         if not names:
             continue
         shared = len(idea_tokens & (_terms(ev.quote) - _terms(" ".join(names))))
@@ -255,13 +264,12 @@ async def scan_async(idea_text: str, evidence: list[EvidenceItem]) -> dict[str, 
             )
         else:
             method = "llm-judge"
-            valid = {ev.evidence_id for _, ev, _ in cands}
+            named = {ev.evidence_id: name.lower() for name, ev, _ in cands}
             product = judged_dup.product.strip()
             if (
                 judged_dup.duplicate
-                and judged_dup.evidence_id in valid
+                and named.get(judged_dup.evidence_id) == product.lower()  # the judge cannot invent a product
                 and product
-                and product.lower() not in COMPANY_NAMES
             ):
                 result.update(duplicate_product=product, duplicate_evidence_ids=[judged_dup.evidence_id])
     result["method"] = method

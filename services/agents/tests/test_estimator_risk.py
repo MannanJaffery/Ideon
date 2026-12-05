@@ -235,3 +235,12 @@ async def test_risk_blocker_needs_genuine_evidence_quote(groq: GroqMock) -> None
     )
     res = await scan_async(idea, [relevant])
     assert res["risk_blocker"] and res["risk_evidence_ids"] == ["card_1#c0"]
+
+
+def test_acronyms_and_generic_terms_are_not_products() -> None:
+    json_quote = ev(
+        5,
+        "A surprising amount was just passing tests, repetitive logs, huge JSON responses. "
+        "I tried some existing tools that address flaky tests across reruns.",
+    )
+    assert detect_duplicate(FLAKY_IDEA, [json_quote])["duplicate_product"] is None
