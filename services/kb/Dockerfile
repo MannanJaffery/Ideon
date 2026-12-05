@@ -10,6 +10,8 @@ RUN useradd -m app
 WORKDIR /app
 COPY --from=build /install /usr/local
 COPY services/kb/src/ ./src/
+RUN mkdir -p /data && chown app:app /data
+ENV KB_DATA_DIR=/data
 USER app
 EXPOSE 8003
 CMD ["uvicorn", "src.main:app", "--host", "0.0.0.0", "--port", "8003"]

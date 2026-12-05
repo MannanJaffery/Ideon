@@ -7,6 +7,7 @@ from pathlib import Path
 
 from ideon_schemas import IdeaCard
 
+from services.kb.src.embeddings import HashedEmbedder
 from services.kb.src.store import KnowledgeBaseStore
 
 CORPUS = [
@@ -39,7 +40,7 @@ CORPUS = [
 
 
 def test_retrieval_recall_at_5_gate() -> None:
-    store = KnowledgeBaseStore()
+    store = KnowledgeBaseStore(database_url="sqlite://", embedder=HashedEmbedder())
     cards = [
         IdeaCard(
             id=cid,

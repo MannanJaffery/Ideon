@@ -5,15 +5,29 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from ideon_schemas import EvidenceItem, IdeaCard
 from pydantic import BaseModel, Field
 
 from .analyst import analyze_niches
 from .store import KnowledgeBaseStore
 
-app = FastAPI(title="Ideon M6 Knowledge Base & M7 Analyst", version="0.1.0")
-kb_store = KnowledgeBaseStore()
+app = FastAPI(title="Ideon M6 Knowledge Base & M7 Analyst", version="0.2.0")
+
+_store: KnowledgeBaseStore | None = None
+
+
+def get_store() -> KnowledgeBaseStore:
+    """Lazily create the process-wide store (DB + vector index are opened on first use)."""
+    global _store
+    if _store is None:
+        _store = KnowledgeBaseStore()
+    return _store
+
+
+def set_store(store: KnowledgeBaseStore | None) -> None:
+    global _store
+    _store = store
 
 
 class IngestRequest(BaseModel):
@@ -36,18 +50,22 @@ def health() -> dict[str, str]:
 
 @app.get("/ready")
 def ready() -> dict[str, str]:
+    try:
+        get_store().ping()
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"database unavailable: {exc}") from exc
     return {"status": "ready"}
 
 
 @app.post("/ingest")
 def ingest(req: IngestRequest) -> dict[str, int]:
     run_id = req.run_id or f"ing_{uuid.uuid4().hex[:8]}"
-    return kb_store.ingest_cards(req.cards, run_id=run_id)
+    return get_store().ingest_cards(req.cards, run_id=run_id)
 
 
 @app.post("/search", response_model=list[EvidenceItem])
 def search(req: SearchRequest) -> list[EvidenceItem]:
-    return kb_store.search(
+    return get_store().search(
         query=req.query,
         top_k=req.top_k,
         source=req.source,
@@ -58,9 +76,9 @@ def search(req: SearchRequest) -> list[EvidenceItem]:
 
 @app.get("/niches")
 def get_niches() -> list[dict[str, Any]]:
-    return analyze_niches(kb_store)
+    return analyze_niches(get_store())
 
 
 @app.get("/stats")
 def get_stats() -> dict[str, Any]:
-    return kb_store.stats()
+    return get_store().stats()
