@@ -226,7 +226,8 @@ async def risk_step(eng: Engine, idea_text: str, evidence: list[dict[str, Any]])
                 tool="agents.risk",
                 latency_ms=ms,
                 payload={"method": data.get("method")},
-            )
+            ),
+            *agent_calls(data, "/risk", ms),  # the duplicate/risk judge LLM calls (tokens and cost)
         ],
     )
 

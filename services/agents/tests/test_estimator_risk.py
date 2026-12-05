@@ -211,6 +211,7 @@ async def test_llm_judge_confirms_and_rejects_duplicates(groq: GroqMock) -> None
     )
     res = await scan_async(FLAKY_IDEA, [TRUE_DUP])
     assert res["duplicate_product"] == "BuildPulse" and res["method"] == "llm-judge"
+    assert len(res["calls"]) == 1 and res["calls"][0]["tokens_in"] > 0  # judge usage is reported
     groq.responder = lambda body: completion(
         {"duplicate": True, "product": "OpenAI", "reason": "x", "evidence_id": "card_8#c0"}
     )

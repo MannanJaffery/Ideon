@@ -197,7 +197,7 @@ _RISK_SYSTEM = (
 
 
 async def _judge_duplicate(
-    idea_text: str, cands: list[tuple[str, EvidenceItem, int]]
+    idea_text: str, cands: list[tuple[str, EvidenceItem, int]], calls: list[llm.AgentCall]
 ) -> DuplicateJudgement | None:
     lines = "\n".join(f"[{ev.evidence_id}] ({name}) {ev.quote[:240]}" for name, ev, _ in cands[:3])
     try:
@@ -210,10 +210,11 @@ async def _judge_duplicate(
         )
     except (llm.LLMUnavailable, llm.LLMOutputInvalid):
         return None
+    calls.append(_call)
     return out
 
 
-async def _judge_risk(idea_text: str, ev: EvidenceItem) -> RiskJudgement | None:
+async def _judge_risk(idea_text: str, ev: EvidenceItem, calls: list[llm.AgentCall]) -> RiskJudgement | None:
     try:
         out, _call = await llm.chat_json(
             agent="risk_judge",
@@ -224,6 +225,7 @@ async def _judge_risk(idea_text: str, ev: EvidenceItem) -> RiskJudgement | None:
         )
     except (llm.LLMUnavailable, llm.LLMOutputInvalid):
         return None
+    calls.append(_call)
     return out
 
 
@@ -246,11 +248,12 @@ async def scan_async(idea_text: str, evidence: list[EvidenceItem]) -> dict[str, 
     if not llm.llm_available():
         return scan(idea_text, evidence)
     result = scan(idea_text, [])  # idea-text rules only
+    calls: list[llm.AgentCall] = []
     method = "rule-based"
     if result["risk_blocker"] is None:
         cand = _risk_candidate(_terms(idea_text), evidence, 2, 0.25)
         if cand is not None:
-            judged = await _judge_risk(idea_text, cand)
+            judged = await _judge_risk(idea_text, cand, calls)
             if judged is None:  # judge failed: fall back to the conservative rule
                 rule = detect_risk(idea_text, evidence)
                 result.update(
@@ -268,7 +271,7 @@ async def scan_async(idea_text: str, evidence: list[EvidenceItem]) -> dict[str, 
                     )
     cands = duplicate_candidates(idea_text, evidence, DUP_CAND_SHARED, DUP_CAND_RATIO)
     if cands:
-        judged_dup = await _judge_duplicate(idea_text, cands)
+        judged_dup = await _judge_duplicate(idea_text, cands, calls)
         if judged_dup is None:
             rule = detect_duplicate(idea_text, evidence)
             result.update(
@@ -285,4 +288,5 @@ async def scan_async(idea_text: str, evidence: list[EvidenceItem]) -> dict[str, 
             ):
                 result.update(duplicate_product=product, duplicate_evidence_ids=[judged_dup.evidence_id])
     result["method"] = method
+    result["calls"] = [c.to_dict() for c in calls]
     return result
