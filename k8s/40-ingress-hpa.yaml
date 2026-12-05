@@ -1,0 +1,24 @@
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata: {name: gateway-hpa, namespace: idea-validator}
+spec:
+  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: gateway}
+  minReplicas: 2
+  maxReplicas: 5
+  metrics:
+    - type: Resource
+      resource: {name: cpu, target: {type: Utilization, averageUtilization: 70}}
+---
+# The ui container serves the SPA and proxies /api/* to the gateway (prefix stripped, SSE-safe), so a single
+# Ingress rule is enough and no rewrite annotation is needed.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: {name: ideon-ingress, namespace: idea-validator}
+spec:
+  rules:
+    - host: ideon.local
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend: {service: {name: ui, port: {number: 8080}}}

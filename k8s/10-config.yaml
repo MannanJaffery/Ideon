@@ -1,0 +1,49 @@
+# Verdict-engine rules live here (M11): thresholds, floor, confidence and evidence gates. Changing a value and restarting
+# `verdict` changes verdicts; versions are stamped on every verdict and in cache keys.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: verdict-config
+  namespace: idea-validator
+data:
+  T_GO: "70.0"
+  T_NO: "50.0"
+  FLOOR: "1.5"
+  MIN_CONFIDENCE: "0.5"
+  MIN_EVIDENCE_SOURCES: "3"
+  MIN_EVIDENCE_PLATFORMS: "2"
+  ENGINE_VERSION: "m11@v1"
+  RUBRIC_BUNDLE_VERSION: "r1"
+  PROFILE_WEIGHTS_VERSION: "w1"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ideon-config
+  namespace: idea-validator
+data:
+  ORCHESTRATOR_URL: http://orchestrator:8001
+  TOOL_LAYER_URL: http://tool-layer:8002
+  KB_URL: http://kb:8003
+  AGENTS_URL: http://agents:8004
+  SCORER_URL: http://scorer:8005
+  VERDICT_URL: http://verdict:8006
+  AGENTOPS_URL: http://agentops:8007
+  SCOUTS_URL: http://scouts:8008
+  GATEWAY_URL: http://gateway:8000
+  GATEWAY_UPSTREAM: gateway:8000
+  API_BASE_URL: /api
+  REDIS_URL: redis://redis:6379/0
+  QDRANT_URL: http://qdrant:6333
+  KB_DATA_DIR: /data
+  KB_EMBEDDER: hashed
+  KB_RERANK: lexical
+  TRACE_DIR: /var/lib/ideon/traces
+  STATE_DIR: /var/lib/ideon/state
+  GROQ_MODEL: openai/gpt-oss-120b
+  # Per-run budgets (M3/M13): the orchestrator stops and asks the user before exceeding them.
+  MAX_COST_USD_PER_RUN: "0.25"
+  MAX_TOKENS_PER_RUN: "40000"
+  MAX_PAGES_PER_RUN: "15"
+  MAX_STEPS_PER_RUN: "30"
+  TOOL_LAYER_RPM_PER_DOMAIN: "30"

@@ -1,0 +1,58 @@
+# Scouts run hourly-ish and on demand; every run POSTs its cards to the KB and notifies AgentOps (drift report).
+apiVersion: batch/v1
+kind: CronJob
+metadata: {name: scout-hn, namespace: idea-validator}
+spec:
+  schedule: "0 */6 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      template:
+        metadata: {labels: {app: scouts-cron, app.kubernetes.io/part-of: ideon}}
+        spec:
+          restartPolicy: OnFailure
+          securityContext: {runAsNonRoot: true, runAsUser: 10001, seccompProfile: {type: RuntimeDefault}}
+          containers:
+            - name: scout
+              image: ideon/ideon-scouts:dev
+              imagePullPolicy: IfNotPresent
+              command: [python, -m, src.main, --source, hn, --limit, "30"]
+              envFrom:
+                - configMapRef: {name: ideon-config}
+                - secretRef: {name: ideon-secrets}
+              resources:
+                requests: {cpu: 25m, memory: 96Mi}
+                limits: {cpu: 250m, memory: 256Mi}
+              securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata: {name: scout-github-yc, namespace: idea-validator}
+spec:
+  schedule: "30 */12 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      template:
+        metadata: {labels: {app: scouts-cron, app.kubernetes.io/part-of: ideon}}
+        spec:
+          restartPolicy: OnFailure
+          securityContext: {runAsNonRoot: true, runAsUser: 10001, seccompProfile: {type: RuntimeDefault}}
+          containers:
+            - name: scout
+              image: ideon/ideon-scouts:dev
+              imagePullPolicy: IfNotPresent
+              command: [python, -m, src.main, --source, github, --limit, "30"]
+              envFrom:
+                - configMapRef: {name: ideon-config}
+                - secretRef: {name: ideon-secrets}
+              resources:
+                requests: {cpu: 25m, memory: 96Mi}
+                limits: {cpu: 250m, memory: 256Mi}
+              securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
