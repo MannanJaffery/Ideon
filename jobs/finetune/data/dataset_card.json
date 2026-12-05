@@ -1,0 +1,24 @@
+{
+  "generated_at": "2026-12-05T17:56:07.778099+00:00",
+  "snapshot_sha256": "94659c4236ac751efe4496a530d6a63f4223cf6f0cc5e52775b695bd16317620",
+  "snapshot_cards": 2740,
+  "ideas": 56,
+  "rows_total": 221,
+  "train_rows": 176,
+  "test_rows": 45,
+  "train_ideas": 45,
+  "test_ideas": 11,
+  "split": "80/20 by idea_id, seed 20260101",
+  "label_model": "openai/gpt-oss-120b",
+  "labelled_rows": 157,
+  "unlabelled_rows": 64,
+  "dropped_invalid_labels": 139,
+  "groq_calls": 0,
+  "groq_cache_hits": 296,
+  "human_checked_rows": 0,
+  "notes": [
+    "Ideas are real snapshot cards restated as student ideas; evidence is retrieved from the same snapshot (own card excluded) so every evidence id exists in the KB.",
+    "Student profile and estimated hours per idea are SYNTHETIC (seeded) and only drive hours_ratio.",
+    "Labels are DRAFTS from a hosted LLM using the rubric anchors; test rows are NOT human-checked until a human fills review_checklist.csv and runs --apply-review."
+  ]
+}

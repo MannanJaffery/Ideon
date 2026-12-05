@@ -148,7 +148,19 @@ def test_scorer_service_invalid_json_triggers_retry_and_logged_fallback() -> Non
     client = TestClient(scorer_app)
     bad = load_fixture("groq_invalid_json")["responses"][0]["choices"][0]["message"]["content"]
     before = dict(scorer_main._metrics)  # noqa: SLF001
-    with patch("services.scorer.src.main._local_lora_infer", return_value=bad):
+    hosted = DimensionScore(
+        dimension=DimensionName.DEMAND_PAIN,
+        score=3.0,
+        confidence=0.7,
+        evidence_ids=["card_0#c0"],
+        reason="hosted fallback",
+        rubric_version="demand_pain@v3",
+        model="groq/openai/gpt-oss-120b",
+    )
+    with (
+        patch("services.scorer.src.main._primary_infer", return_value=bad),
+        patch("services.scorer.src.main._groq_score", new=AsyncMock(return_value=hosted)),
+    ):
         resp = client.post(
             "/score",
             json={

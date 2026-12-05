@@ -6,12 +6,17 @@ from fastapi.testclient import TestClient
 from ideon_schemas import IdeaCard
 
 from services.kb.src.analyst import analyze_niches
+from services.kb.src.embeddings import HashedEmbedder
 from services.kb.src.main import app
 from services.kb.src.store import KnowledgeBaseStore
 
 
+def _store() -> KnowledgeBaseStore:
+    return KnowledgeBaseStore(database_url="sqlite://", embedder=HashedEmbedder())
+
+
 def test_ingest_dedupe_and_search() -> None:
-    store = KnowledgeBaseStore()
+    store = _store()
     c1 = IdeaCard(
         id="card_001",
         name="KubeGuard",
@@ -35,7 +40,7 @@ def test_ingest_dedupe_and_search() -> None:
 
 
 def test_niche_trend_analyst() -> None:
-    store = KnowledgeBaseStore()
+    store = _store()
     cards = [
         IdeaCard(
             id=f"card_n{i}",

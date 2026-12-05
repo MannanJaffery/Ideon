@@ -10,6 +10,7 @@ RUN useradd -m app
 WORKDIR /app
 COPY --from=build /install /usr/local
 COPY services/scorer/src/ ./src/
+COPY rubrics/ ./rubrics/
 USER app
 EXPOSE 8005
 CMD ["uvicorn", "src.main:app", "--host", "0.0.0.0", "--port", "8005"]

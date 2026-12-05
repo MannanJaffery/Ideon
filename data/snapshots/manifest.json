@@ -1,0 +1,30 @@
+{
+  "run_id": "bulk_5fc449f4",
+  "generated_at": "2026-12-05T10:13:03.668992+00:00",
+  "total_cards": 2740,
+  "new_cards_this_run": 760,
+  "by_source": {
+    "github": 800,
+    "hackernews": 1300,
+    "producthunt": 240,
+    "yc": 400
+  },
+  "sources_covered": 4,
+  "feed_errors": {},
+  "kb": {
+    "url_used": true,
+    "added": 760,
+    "dropped": 780,
+    "errors": []
+  },
+  "licensing_notes": {
+    "github": "Public repository/issue metadata via the GitHub REST API (descriptions, topics, issue text).",
+    "hackernews": "Hacker News stories via the public HN Algolia/Firebase APIs (titles, public text, urls).",
+    "producthunt": "Product Hunt public launch data via the official GraphQL API (names, taglines).",
+    "yc": "Public Y Combinator company pages (one-liners/descriptions) fetched via M5, robots enforced."
+  },
+  "pii": "emails redacted; no author handles stored; no credentials stored",
+  "not_collected": {
+    "reddit": "Not collected: M5 enforced robots.txt (Disallow) on www.reddit.com and no REDDIT_CLIENT_ID/SECRET OAuth credentials were available."
+  }
+}

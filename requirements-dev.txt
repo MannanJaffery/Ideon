@@ -12,3 +12,6 @@ sqlalchemy>=2.0.36
 alembic>=1.14.0
 redis>=5.2.0
 pyjwt>=2.10.0
+numpy>=1.26
+scikit-learn>=1.4
+qdrant-client>=1.12
