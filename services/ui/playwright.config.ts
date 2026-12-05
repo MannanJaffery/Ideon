@@ -22,7 +22,7 @@ export default defineConfig({
     viewport: { width: 1280, height: 800 },
   },
   projects: [
-    { name: "chromium", testIgnore: /screenshots\.spec/, use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 800 } } },
+    { name: "chromium", testIgnore: /(screenshots|live)\.spec/, use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 800 } } },
     { name: "screenshots", testMatch: /screenshots\.spec/, use: { ...devices["Desktop Chrome"] } },
   ],
   webServer: [
