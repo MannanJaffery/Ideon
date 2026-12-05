@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import logging
 import math
+import os
 import re
 import threading
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +22,7 @@ from .db import (
     CardRow,
     CardSourceRow,
     IngestionRunRow,
+    NicheRow,
     default_data_dir,
     make_engine,
     normalize_url,
@@ -27,12 +30,17 @@ from .db import (
 )
 from .embeddings import Embedder, get_embedder, tokenize
 from .index import LocalNumpyIndex, VectorIndex, build_index
+from .rerank import Candidate, Reranker, build_reranker
 
 log = logging.getLogger("kb.store")
 
 MAX_CHUNKS_PER_CARD = 12
 CANDIDATES = 60  # per-retriever candidate depth before fusion
 RRF_K = 60.0
+RERANK_DEPTH = 30  # fused candidates handed to the reranker
+MAX_CHUNKS_PER_CARD_RESULT = 2
+FRESH_DAYS = int(os.getenv("KB_FRESH_DAYS", "30"))
+_UNSET: Any = object()
 
 
 @dataclass
@@ -129,6 +137,7 @@ class KnowledgeBaseStore:
         data_dir: Path | None = None,
         embedder: Embedder | None = None,
         index: VectorIndex | None = None,
+        reranker: Reranker | None = _UNSET,
     ) -> None:
         self.database_url = resolve_database_url(database_url, data_dir)
         in_memory = self.database_url in {"sqlite://", "sqlite:///:memory:"}
@@ -142,6 +151,7 @@ class KnowledgeBaseStore:
             self.index = LocalNumpyIndex(None)
         else:
             self.index = build_index(self.data_dir)
+        self.reranker: Reranker | None = build_reranker() if reranker is _UNSET else reranker
         self._lock = threading.RLock()
         self._index_ready = False
 
@@ -357,16 +367,33 @@ class KnowledgeBaseStore:
                 if pos >= 0:
                     rrf[pos] = rrf.get(pos, 0.0) + 1.0 / (RRF_K + rank + 1)
 
-            q_lower = query.lower()
-            for pos in list(rrf):
-                ch = self.chunks[pos]
-                if q_lower in ch.quote.lower():
-                    rrf[pos] += 0.05
-                card = self.cards.get(ch.card_id)
-                if card and any(tok in card.name.lower() for tok in q_tokens):
-                    rrf[pos] += 0.02
-
-            ranked = sorted(rrf.items(), key=lambda x: x[1], reverse=True)[:top_k]
+            fused = sorted(rrf.items(), key=lambda x: x[1], reverse=True)
+            if self.reranker is not None:
+                pool = fused[: max(RERANK_DEPTH, top_k)]
+                cands = [
+                    Candidate(
+                        quote=self.chunks[pos].quote,
+                        card_name=self.cards[self.chunks[pos].card_id].name,
+                        fused_score=score,
+                    )
+                    for pos, score in pool
+                ]
+                scores = self.reranker.score(query, cands)
+                fused = sorted(
+                    ((pos, sc) for (pos, _), sc in zip(pool, scores, strict=True)),
+                    key=lambda x: x[1],
+                    reverse=True,
+                )
+            ranked: list[tuple[int, float]] = []
+            per_card: Counter[str] = Counter()
+            for pos, score in fused:
+                cid = self.chunks[pos].card_id
+                if per_card[cid] >= MAX_CHUNKS_PER_CARD_RESULT:
+                    continue
+                per_card[cid] += 1
+                ranked.append((pos, score))
+                if len(ranked) >= top_k:
+                    break
             return [self._evidence(pos, score) for pos, score in ranked]
 
     def _evidence(self, pos: int, score: float) -> EvidenceItem:
@@ -388,16 +415,30 @@ class KnowledgeBaseStore:
 
     def stats(self) -> dict[str, Any]:
         by_source: dict[str, int] = {}
+        fresh_cutoff = (datetime.now(UTC) - timedelta(days=FRESH_DAYS)).date().isoformat()
+        fresh = 0
         for card in self.cards.values():
             by_source[card.source] = by_source.get(card.source, 0) + 1
+            if card.fetched_at and card.fetched_at[:10] >= fresh_cutoff:
+                fresh += 1
         with Session(self.engine) as s:
             runs = int(s.scalar(select(func.count()).select_from(IngestionRunRow)) or 0)
+            last = s.scalar(select(func.max(IngestionRunRow.started_at)))
+            niches = int(s.scalar(select(func.count()).select_from(NicheRow)) or 0)
+        if niches == 0:
+            niches = len({t.lower() for c in self.cards.values() for t in c.niche_tags})
+        total = len(self.cards)
         return {
-            "total_cards": len(self.cards),
+            "total_cards": total,
             "total_chunks": len(self.chunks),
             "by_source": by_source,
             "ingestion_runs": runs,
+            "freshness_ratio": round(fresh / total, 4) if total else 0.0,
+            "freshness_days": FRESH_DAYS,
+            "niches_covered": niches,
+            "last_ingest_at": last.isoformat() if last else None,
             "vector_backend": self.index.backend,
             "embedder": self.embedder.name if self._embedder is not None else "uninitialised",
+            "reranker": self.reranker.name if self.reranker is not None else "off",
             "db_backend": self.engine.dialect.name,
         }
