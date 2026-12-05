@@ -14,6 +14,7 @@ if (Test-Path ".env") {
 $env:PYTHONPATH = "$Root;$Root\schemas"
 $env:DATABASE_URL = "sqlite:///./ideon_gateway.db"
 $env:REDIS_URL = "redis://localhost:6379/0"
+$env:GATEWAY_URL = "http://localhost:8000"
 $env:ORCHESTRATOR_URL = "http://localhost:8001"
 $env:TOOL_LAYER_URL = "http://localhost:8002"
 $env:KB_URL = "http://localhost:8003"
