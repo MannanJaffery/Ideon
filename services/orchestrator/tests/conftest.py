@@ -10,8 +10,10 @@ from typing import Any
 
 import httpx
 import pytest
-from ideon_schemas import DimensionName, DimensionScore, StudentProfile
+from ideon_schemas import DimensionName, DimensionScore, EvidenceItem, StudentProfile
 
+from services.agents.src.contracts import Candidate
+from services.agents.src.debate import resolve_round
 from services.orchestrator.src import clients
 from services.orchestrator.src.config import settings
 from services.orchestrator.src.engine import Engine
@@ -83,6 +85,7 @@ class World:
         self.scores = make_scores()
         self.persisted: list[dict[str, Any]] = []
         self.traces: list[dict[str, Any]] = []
+        self.objections: list[dict[str, Any]] = []
         self.generated: dict[str, Any] = {
             "ideas": [
                 {
@@ -101,6 +104,18 @@ class World:
                 },
             ],
             "debate_log": [{"round": 1, "idea_id": "gen_1", "status": "survived_critic"}],
+        }
+
+    @staticmethod
+    def agent_call(agent: str, tokens_in: int, tokens_out: int) -> dict[str, Any]:
+        return {
+            "agent": agent,
+            "model": "llama-3.3-70b-versatile",
+            "tokens_in": tokens_in,
+            "tokens_out": tokens_out,
+            "latency_ms": 30,
+            "offline": False,
+            "fallback": False,
         }
 
     def count(self, service: str, path: str) -> int:
@@ -141,10 +156,33 @@ class World:
             return httpx.Response(
                 200, json={"scores": self.scores, "usage": {"tokens_in": 900, "tokens_out": 300}}
             )
-        if (service, path) == ("agents", "/generate"):
-            return httpx.Response(
-                200, json={**self.generated, "usage": {"tokens_in": 1200, "tokens_out": 500}}
+        if (service, path) == ("agents", "/ideate"):
+            call = {
+                "agent": "ideator",
+                "model": "llama-3.3-70b-versatile",
+                "tokens_in": 1200,
+                "tokens_out": 500,
+                "latency_ms": 40,
+                "message": "Ideator proposed ideas",
+                "offline": False,
+                "fallback": False,
+            }
+            return httpx.Response(200, json={"ideas": self.generated["ideas"], "calls": [call]})
+        if (service, path) == ("agents", "/gap"):
+            call = {**self.agent_call("gap_analyst", 700, 300), "message": "Gap Analyst analysed ideas"}
+            return httpx.Response(200, json={"analyses": [], "calls": [call]})
+        if (service, path) == ("agents", "/skeptic"):
+            call = {**self.agent_call("skeptic", 900, 250), "message": "Skeptic raised objections"}
+            return httpx.Response(200, json={"objections": self.objections, "calls": [call]})
+        if (service, path) == ("agents", "/resolve"):
+            result = resolve_round(
+                [Candidate.model_validate(c) for c in body["candidates"]],
+                body["objections"],
+                [EvidenceItem.model_validate(e) for e in body["evidence"]],
+                StudentProfile.model_validate(body["profile"]),
+                round_num=body["round"],
             )
+            return httpx.Response(200, json=result)
         if (service, path) == ("verdict", "/verdict"):
             inp = VerdictInput(
                 idea_id=body["idea_id"],

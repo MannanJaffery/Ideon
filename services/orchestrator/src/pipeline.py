@@ -427,40 +427,113 @@ async def discover_workflow(eng: Engine, run: RunState) -> None:
         )
         evidence = scouted["evidence"]
 
-    async def ideation_fn() -> StepResult:
+    async def agent_call(path: str, payload: dict[str, Any], stage: str) -> dict[str, Any]:
+        """POST to an agent endpoint and record each reported call (tokens, latency, fallback) live."""
         data, ms = await clients.request_json(
-            "POST",
-            f"{eng.cfg.agents_url}/generate",
-            json={
-                "profile": profile.model_dump(mode="json"),
-                "niche_wish": query,
-                "niches": niches,
-                "evidence": evidence,
-            },
-            timeout=120.0,
+            "POST", f"{eng.cfg.agents_url}{path}", json=payload, timeout=90.0
         )
-        usage = data.get("usage", {})
-        return StepResult(
-            {"ideas": data.get("ideas", []), "debate_log": data.get("debate_log", [])},
-            [
+        for c in data.get("calls", []):
+            offline = bool(c.get("offline"))
+            eng.record_call(
+                run,
+                stage,
                 Call(
-                    "llm_call",
-                    "ideator_skeptic_debate",
-                    f"Debate produced {len(data.get('ideas', []))} surviving ideas",
-                    tool="agents.generate",
-                    model=", ".join(sorted(usage.get("models", {}))) or None,
+                    "decision" if offline else "llm_call",
+                    str(c["agent"]),
+                    str(c.get("message") or c["agent"]),
+                    tool=f"agents{path}",
+                    model=str(c.get("model")),
+                    tokens_in=int(c.get("tokens_in", 0)),
+                    tokens_out=int(c.get("tokens_out", 0)),
+                    latency_ms=int(c.get("latency_ms") or ms),
+                    fallback=bool(c.get("fallback")),
+                    payload={"fallback_reason": c["error"]} if c.get("fallback") and c.get("error") else None,
+                ),
+            )
+        return data  # type: ignore[no-any-return]
+
+    async def ideation_fn() -> StepResult:
+        """Bounded (<= 3 rounds) Ideator, Gap Analyst, Skeptic, Critic debate; one live event per call."""
+        profile_json = profile.model_dump(mode="json")
+        candidates: list[dict[str, Any]] = []
+        revise: list[dict[str, Any]] = []
+        debate_log: list[dict[str, Any]] = []
+        rounds = 0
+        for round_num in range(1, 4):
+            rounds = round_num
+            eng.check_cancel(run)
+            eng.emit(run, "decision", f"Debate round {round_num}/3", stage="ideator", agent="debate")
+            ideated = await agent_call(
+                "/ideate",
+                {
+                    "profile": profile_json,
+                    "niche_wish": query,
+                    "niches": niches,
+                    "evidence": evidence,
+                    "revise": revise,
+                },
+                "ideator",
+            )
+            merged = {c["idea_id"]: c for c in candidates}
+            merged.update({c["idea_id"]: c for c in ideated["ideas"]})
+            candidates = list(merged.values())
+            if not candidates:
+                break
+            gaps = await agent_call("/gap", {"candidates": candidates, "evidence": evidence}, "gap_analyst")
+            skeptic = await agent_call(
+                "/skeptic",
+                {
+                    "candidates": candidates,
+                    "gaps": gaps["analyses"],
+                    "evidence": evidence,
+                    "profile": profile_json,
+                },
+                "skeptic",
+            )
+            resolved, ms = await clients.request_json(
+                "POST",
+                f"{eng.cfg.agents_url}/resolve",
+                json={
+                    "candidates": candidates,
+                    "objections": skeptic["objections"],
+                    "evidence": evidence,
+                    "profile": profile_json,
+                    "round": round_num,
+                },
+                timeout=30.0,
+            )
+            debate_log.extend(resolved["log"])
+            kept = set(resolved["survivors"])
+            dropped = resolved["dropped"]
+            eng.record_call(
+                run,
+                "critic",
+                Call(
+                    "decision",
+                    "critic",
+                    f"Round {round_num}: {len(kept)} ideas survive, {len(dropped)} dropped"
+                    + (f" ({dropped[0]['reason'][:80]})" if dropped else ""),
+                    tool="agents.resolve",
                     latency_ms=ms,
-                    **usage_fields(usage),
-                )
-            ],
+                    payload={"log": resolved["log"]},
+                ),
+            )
+            candidates = [c for c in candidates if c["idea_id"] in kept]
+            revise = resolved["revise"]
+            if not revise or not candidates:
+                break
+        return StepResult(
+            {"ideas": candidates, "debate_log": debate_log, "rounds": rounds},
+            [],
         )
 
-    ideation = await eng.step(run, "ideation", "ideator", "ideator_skeptic_debate", ideation_fn)
+    ideation = await eng.step(run, "ideation", "ideator", "debate", ideation_fn)
     candidates: list[dict[str, Any]] = ideation["ideas"]
 
     ranked: list[dict[str, Any]] = []
     for cand in candidates:
-        iid = cand["idea_id"]
+        local_id = cand["idea_id"]
+        iid = f"{run.run_id}_{local_id}"  # globally unique idea id (agents number ideas gen_1..gen_n)
         result = await validate_core(
             eng,
             run,
@@ -491,13 +564,13 @@ async def discover_workflow(eng: Engine, run: RunState) -> None:
                 "text": cand["text"],
                 "evidence_ids": cand.get("evidence_ids", []),
                 "estimated_hours": result["estimated_hours"],
-                "debate_log": [d for d in ideation["debate_log"] if d.get("idea_id") == iid],
+                "debate_log": [d for d in ideation["debate_log"] if d.get("idea_id") == local_id],
                 "verdict": {k: v for k, v in result.items() if k in _VERDICT_KEYS},
             }
         )
     ranked.sort(key=lambda item: float(item["verdict"]["score"]), reverse=True)
 
-    run.result = {"niches": niches[:3], "ideas": ranked}
+    run.result = {"niches": niches[:3], "ideas": ranked, "debate_log": ideation["debate_log"]}
     eng.emit(run, "result", f"Discover ranked {len(ranked)} ideas", payload={"ideas": len(ranked)})
     eng.finish(run, RunStatus.COMPLETED)
 

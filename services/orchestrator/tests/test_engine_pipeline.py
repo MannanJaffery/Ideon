@@ -177,10 +177,10 @@ async def test_discover_ranks_ideas_and_persists_each_as_generated(engine: Engin
 
     assert run.status == RunStatus.COMPLETED and run.result is not None
     ideas = run.result["ideas"]
-    assert {i["idea_id"] for i in ideas} == {"gen_1", "gen_2"}
+    assert {i["idea_id"] for i in ideas} == {"run_d_gen_1", "run_d_gen_2"}  # namespaced per run
     scores = [i["verdict"]["score"] for i in ideas]
     assert scores == sorted(scores, reverse=True)
     assert all(i["estimated_hours"] > 0 and i["verdict"]["idea_id"] == i["idea_id"] for i in ideas)
     assert [p["source"] for p in world.persisted] == ["generated", "generated"]
-    assert engine.store.load_snapshot("u_1", "gen_1") is not None
+    assert engine.store.load_snapshot("u_1", "run_d_gen_1") is not None
     assert run.result["niches"][0]["name"] == "devtools"

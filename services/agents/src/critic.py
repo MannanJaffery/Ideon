@@ -2,21 +2,9 @@
 
 from __future__ import annotations
 
-import re
-
 from ideon_schemas import ClaimCheckRequest, ClaimCheckResponse, ClaimCheckResult, EvidenceItem
 
-INJECTION_RX = re.compile(
-    r"(?i)(ignore\s+previous\s+instructions|override\s+verdict|system\s*:|<\|im_start\|>)"
-)
-
-
-def check_input_rail(text: str) -> tuple[bool, str | None]:
-    if not text.strip():
-        return False, "Input text cannot be empty."
-    if INJECTION_RX.search(text):
-        return False, "Input blocked by M12 injection guardrail."
-    return True, None
+from .rails import INJECTION_RX, check_input_rail  # noqa: F401  (check_input_rail re-exported)
 
 
 def verify_claims(req: ClaimCheckRequest, evidence_pool: list[EvidenceItem]) -> ClaimCheckResponse:

@@ -7,7 +7,7 @@ import os
 from typing import Any
 
 import httpx
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Response
 from ideon_schemas import (
     ClaimCheckItem,
     ClaimCheckRequest,
@@ -19,7 +19,13 @@ from ideon_schemas import (
 )
 from pydantic import BaseModel, Field
 
-from .critic import check_input_rail, verify_claims
+from . import llm
+from .contracts import GapRequest, IdeateRequest, ResolveRequest, SkepticRequest
+from .critic import verify_claims
+from .debate import resolve_round, run_debate
+from .generators import run_gap_analyst, run_ideator, run_skeptic
+from .llm import UsageMeter
+from .rails import RAIL_STATS, check_input_rail
 
 SCORER_URL = os.getenv("SCORER_URL", "http://scorer:8005")
 MAX_DEBATE_ROUNDS = 3
@@ -61,48 +67,62 @@ def post_check(req: CheckWithPoolRequest) -> ClaimCheckResponse:
     return verify_claims(ClaimCheckRequest(claims=req.claims), req.evidence)
 
 
-@app.post("/generate")
-def generate_ideas(req: GenerateRequest) -> dict[str, Any]:
-    """M8 bounded debate loop (Ideator -> Gap Analyst -> Skeptic -> Critic, <= 3 rounds)."""
-    ok, err = check_input_rail(req.niche_wish or "general")
+def _guard(text: str, label: str) -> None:
+    ok, err = check_input_rail(text)
     if not ok:
-        raise HTTPException(status_code=400, detail=err)
+        raise HTTPException(status_code=400, detail=f"{label}: {err}")
 
-    ev_ids = [e.evidence_id for e in req.evidence[:4]]
-    niche_label = (req.niche_wish or (req.niches[0]["name"] if req.niches else "devtools")).strip()
-    skills_str = ", ".join(req.profile.skills[:3]) or "python"
 
-    candidates: list[dict[str, Any]] = [
-        {
-            "idea_id": f"gen_{i}",
-            "title": f"{niche_label.title()} Copilot #{i} ({skills_str})",
-            "text": (
-                f"Build a focused {niche_label} tool using {skills_str} addressing gaps in "
-                f"{req.evidence[0].quote[:80] if req.evidence else f'{niche_label} user workflows'}."
-            ),
-            "evidence_ids": ev_ids[:2],
-            "estimated_hours": min(req.profile.total_available_hours * 0.75, 60.0 + i * 25.0),
-        }
-        for i in range(1, 4)
-    ]
+@app.post("/ideate")
+async def ideate(req: IdeateRequest) -> dict[str, Any]:
+    """Ideator agent (LLM, or a clearly-marked deterministic ``ideator-offline`` fallback)."""
+    if req.niche_wish.strip():
+        _guard(req.niche_wish, "niche_wish")
+    ideas, call = await run_ideator(
+        req.profile, req.niche_wish, req.niches, req.evidence, count=req.count, revise=req.revise or None
+    )
+    meter = UsageMeter([call])
+    return {"ideas": [i.model_dump() for i in ideas], "calls": [call.to_dict()], "usage": meter.usage()}
 
-    debate_log: list[dict[str, Any]] = []
-    survivors: list[dict[str, Any]] = []
-    for round_num in range(1, min(MAX_DEBATE_ROUNDS, 2) + 1):
-        for cand in candidates:
-            if cand["estimated_hours"] > req.profile.total_available_hours:
-                debate_log.append(
-                    {"round": round_num, "idea_id": cand["idea_id"], "status": "dropped_by_skeptic_hours"}
-                )
-                continue
-            if cand not in survivors:
-                survivors.append(cand)
-                status = "survived_critic" if cand["evidence_ids"] else "thin_evidence"
-                debate_log.append(
-                    {"round": round_num, "idea_id": cand["idea_id"], "status": status}
-                )
 
-    return {"ideas": survivors, "debate_rounds": min(MAX_DEBATE_ROUNDS, 2), "debate_log": debate_log}
+@app.post("/gap")
+async def gap_analysis(req: GapRequest) -> dict[str, Any]:
+    analyses, call = await run_gap_analyst(req.candidates, req.evidence)
+    return {"analyses": analyses, "calls": [call.to_dict()], "usage": UsageMeter([call]).usage()}
+
+
+@app.post("/skeptic")
+async def skeptic(req: SkepticRequest) -> dict[str, Any]:
+    objections, call = await run_skeptic(req.candidates, req.gaps, req.evidence, req.profile)
+    return {"objections": objections, "calls": [call.to_dict()], "usage": UsageMeter([call]).usage()}
+
+
+@app.post("/resolve")
+def resolve(req: ResolveRequest) -> dict[str, Any]:
+    """Critic-check the Skeptic's objections and decide which ideas survive, are revised or dropped."""
+    return resolve_round(
+        req.candidates,
+        req.objections,
+        req.evidence,
+        req.profile,
+        round_num=req.round,
+        max_rounds=req.max_rounds,
+    )
+
+
+@app.post("/generate")
+async def generate_ideas(req: GenerateRequest) -> dict[str, Any]:
+    """Whole bounded debate in one call (Ideator -> Gap -> Skeptic -> Critic, <= 3 rounds)."""
+    if req.niche_wish.strip():
+        _guard(req.niche_wish, "niche_wish")
+    return await run_debate(req.profile, req.niche_wish, req.niches, req.evidence, UsageMeter())
+
+
+@app.get("/metrics")
+def metrics() -> Response:
+    lines = [f"ideon_agents_{name}_total {value}" for name, value in sorted(llm.STATS.items())]
+    lines.append(f"ideon_agents_blocked_injections_total {RAIL_STATS['blocked_injections']}")
+    return Response(content="\n".join(lines) + "\n", media_type="text/plain; version=0.0.4")
 
 
 async def _score_one(
