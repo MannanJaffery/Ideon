@@ -358,6 +358,12 @@ async def apply_whatif(idea_id: str, payload: WhatIfPayload) -> dict[str, Any]:
             "The score did not move: this dimension is driven by evidence, and the change text added none. "
             "Describe a concrete change (a narrower audience, a distinct feature) to retrieve new evidence."
         )
+    elif achieved == 0:
+        note = (
+            f"The {payload.dimension} score did not move: the scorer re-read the idea with your change and "
+            "found no basis to raise it. The proposal is a target, not a guarantee; make the change concrete "
+            "in the idea text and re-validate to measure it."
+        )
     return {
         "note": note,
         "verdict": new_verdict,
