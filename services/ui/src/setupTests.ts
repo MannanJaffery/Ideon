@@ -1,6 +1,9 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup } from "@testing-library/react";
+import { cleanup, configure } from "@testing-library/react";
 import { afterEach, vi } from "vitest";
+
+// lazy route chunks (recharts etc.) can take a moment to transform on a cold run
+configure({ asyncUtilTimeout: 8000 });
 
 class ResizeObserverMock {
   observe() {}

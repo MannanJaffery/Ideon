@@ -185,7 +185,7 @@ export function VerdictCard({
         {title && <h2 className="text-lg font-semibold leading-tight">{title}</h2>}
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex flex-wrap items-center gap-2">
-            <VerdictBadge verdict={verdict.verdict} size="lg" />
+            <VerdictBadge verdict={verdict.verdict} size="lg" testId="verdict-main" />
             <Tooltip
               content={
                 verdict.stability === "STABLE"

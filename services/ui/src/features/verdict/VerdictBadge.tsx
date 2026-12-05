@@ -14,13 +14,13 @@ export function verdictTone(v: VerdictLabel) {
   return META[v]?.variant ?? "neutral";
 }
 
-export function VerdictBadge({ verdict, size = "md", className }: { verdict: VerdictLabel; size?: "md" | "lg"; className?: string }) {
+export function VerdictBadge({ verdict, size = "md", className, testId = "verdict-badge" }: { verdict: VerdictLabel; size?: "md" | "lg"; className?: string; testId?: string }) {
   const m = META[verdict] ?? META.INSUFFICIENT_EVIDENCE;
   return (
     <Badge
       variant={m.variant}
       className={cn(size === "lg" && "px-3.5 py-1 text-sm [&_svg]:size-4", className)}
-      data-testid="verdict-badge"
+      data-testid={testId}
     >
       <m.Icon aria-hidden />
       {m.label}
