@@ -154,9 +154,16 @@ class StateStore:
 
     # ----- step cache ----------------------------------------------------------------------------
     def cache_get(self, key: str) -> dict[str, Any] | None:
-        return self._get("stepcache", key)
+        entry = self._get("stepcache", key)
+        if entry is None:
+            return None
+        expires_at = entry.get("_expires_at")
+        if expires_at is not None and float(expires_at) <= time.time():
+            return None  # expired (the file backend has no native TTL, so it is enforced here)
+        return {k: v for k, v in entry.items() if k != "_expires_at"}
 
     def cache_set(self, key: str, value: dict[str, Any], ttl: int = 7 * 24 * 3600) -> None:
-        self._put("stepcache", key, value, ttl=ttl)
+        entry = {**value, "_expires_at": time.time() + ttl}
+        self._put("stepcache", key, entry, ttl=max(1, ttl))
         if self._client() is not None:
-            self._write_file("stepcache", key, value)
+            self._write_file("stepcache", key, entry)

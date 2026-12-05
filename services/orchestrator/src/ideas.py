@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 from . import clients
 from .config import settings
 from .models import Call
-from .pipeline import agent_calls, usage_fields
+from .pipeline import agent_calls, evidence_fingerprint, usage_fields
 from .retry import RetryableStatus, ServiceError
 from .runtime import get_engine
 from .state import RunState
@@ -221,7 +221,7 @@ async def apply_whatif(idea_id: str, payload: WhatIfPayload) -> dict[str, Any]:
     scoring_inputs = {
         "context": new_text,
         "profile": profile,
-        "evidence": [e["evidence_id"] for e in snap["evidence"]],
+        "evidence": evidence_fingerprint(snap["evidence"]),
         "hours": hours,
         "dimensions": dims,
     }

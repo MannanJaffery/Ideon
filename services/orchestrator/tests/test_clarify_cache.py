@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -10,6 +11,7 @@ from services.orchestrator.src import clarify
 from services.orchestrator.src.engine import Engine
 from services.orchestrator.src.main import app
 from services.orchestrator.src.state import RunState, RunStatus
+from services.orchestrator.src.store import StateStore
 
 from .conftest import PROFILE, World, make_scores, new_validate_run
 
@@ -227,3 +229,26 @@ async def test_discover_never_asks_clarifying_questions(engine: Engine, world: W
     run = engine.new_run("run_d", "discover", "u_1", {"run_id": "run_d", "profile": PROFILE})
     await engine.execute(run)
     assert run.status == RunStatus.COMPLETED and not [e for e in run.events if e["type"] == "clarify"]
+
+
+async def test_cache_keys_follow_the_evidence_content_not_just_its_ids(engine: Engine, world: World) -> None:
+    engine.cfg.cache_ttls["evidence"] = 0  # cached retrievals expire at once, so the KB is queried again
+    try:
+        await engine.execute(new_validate_run(engine, run_id="run_a", idea_id="idea_a"))
+        changed = [{**e, "quote": e["quote"] + " (re-ingested with new content)"} for e in world.evidence]
+        world.evidence = changed  # same evidence ids, different text behind them
+        second = new_validate_run(engine, run_id="run_b", idea_id="idea_b")
+        await engine.execute(second)
+    finally:
+        engine.cfg.cache_ttls["evidence"] = 900
+    assert world.count("kb", "/search") == 2
+    assert world.count("agents", "/score-all") == 2 and world.count("agents", "/risk") == 2
+    assert [e["stage"] for e in second.events if e.get("cache_hit")] == ["estimate"]  # text unchanged
+
+
+def test_cache_entries_expire_in_the_file_backend(tmp_path: Path) -> None:
+    store = StateStore(tmp_path, None)
+    store.cache_set("k_live", {"output": 1}, ttl=3600)
+    store.cache_set("k_dead", {"output": 2}, ttl=-1)
+    assert store.cache_get("k_live") == {"output": 1}
+    assert store.cache_get("k_dead") is None and store.cache_get("missing") is None

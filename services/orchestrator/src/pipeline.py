@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
 from typing import Any
 
@@ -28,6 +29,11 @@ def usage_fields(usage: dict[str, Any]) -> dict[str, Any]:
     tokens_in = sum(u["tokens_in"] for u in models.values()) if models else int(usage.get("tokens_in", 0))
     tokens_out = sum(u["tokens_out"] for u in models.values()) if models else int(usage.get("tokens_out", 0))
     return {"tokens_in": tokens_in, "tokens_out": tokens_out, "usage_models": models}
+
+
+def evidence_fingerprint(evidence: list[dict[str, Any]]) -> list[list[str]]:
+    """(id, hash of quote) pairs: cache keys must change when the content behind an id changes."""
+    return [[e["evidence_id"], hashlib.sha256(e["quote"].encode("utf-8")).hexdigest()[:16]] for e in evidence]
 
 
 def _clean_text(text: str) -> str:
@@ -394,7 +400,7 @@ async def validate_core(
         lambda: risk_step(eng, text, evidence),
         on_fail="continue",
         default={"risk_blocker": None, "duplicate_product": None},
-        inputs={"text": text, "evidence": [e["evidence_id"] for e in evidence]},
+        inputs={"text": text, "evidence": evidence_fingerprint(evidence)},
         cacheable=True,
     )
 
@@ -412,7 +418,7 @@ async def validate_core(
         inputs={
             "context": context,
             "profile": p,
-            "evidence": [e["evidence_id"] for e in evidence],
+            "evidence": evidence_fingerprint(evidence),
             "hours": hours,
             "niches": [(n.get("name"), n.get("trend_slope")) for n in niches],
         },

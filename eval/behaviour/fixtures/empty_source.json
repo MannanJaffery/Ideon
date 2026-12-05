@@ -1,0 +1,15 @@
+{
+  "description": "The knowledge base has nothing about this idea: the retrieval returns an empty list.",
+  "idea_text": "A mobile app for dog owners that turns bark recordings into mood reports using a trained neural network.",
+  "profile": {
+    "user_id": "u_fixture",
+    "skills": ["python", "react"],
+    "hours_per_week": 20,
+    "weeks_available": 12,
+    "team_size": 1,
+    "compute": "laptop",
+    "goal": "portfolio",
+    "interests": ["pets"]
+  },
+  "kb_search_response": []
+}

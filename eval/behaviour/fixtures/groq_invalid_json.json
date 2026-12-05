@@ -1,0 +1,13 @@
+{
+  "description": "Recorded-style Groq chat completions for the Ideator when the model answers with invalid JSON twice (truncated object, then prose).",
+  "responses": [
+    {
+      "choices": [{"message": {"content": "{\"ideas\": [{\"title\": \"CI log triage\", \"text\": \"A tool that groups noisy CI failures"}}],
+      "usage": {"prompt_tokens": 812, "completion_tokens": 96}
+    },
+    {
+      "choices": [{"message": {"content": "Sure! Here are some great ideas for you: 1) a log triage tool, 2) a flaky test hunter."}}],
+      "usage": {"prompt_tokens": 905, "completion_tokens": 41}
+    }
+  ]
+}
