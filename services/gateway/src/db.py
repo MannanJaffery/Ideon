@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
-from sqlalchemy import JSON, DateTime, Float, ForeignKey, Integer, String, Text, create_engine
+from sqlalchemy import JSON, DateTime, Engine, Float, ForeignKey, Integer, String, Text, create_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
 from .config import settings
@@ -92,17 +93,59 @@ class TraceIndexRow(Base):
     status: Mapped[str] = mapped_column(String(32), default="running")
 
 
+class RunOwnerRow(Base):
+    """Maps an orchestrator run to the user that started it (ownership checks on /runs/*)."""
+
+    __tablename__ = "run_owners"
+    run_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(64), ForeignKey("users.id"), index=True)
+    workflow: Mapped[str] = mapped_column(String(32), default="validate")
+    idea_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
+
+
 class ConversationRow(Base):
     __tablename__ = "conversations"
     idea_id: Mapped[str] = mapped_column(String(64), primary_key=True)
     turns: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
 
 
+def _is_sqlite(url: str) -> bool:
+    return url.startswith("sqlite")
+
+
+def make_engine(database_url: str | None = None) -> Engine:
+    url = database_url or settings.database_url
+    connect_args = {"check_same_thread": False} if _is_sqlite(url) else {}
+    return create_engine(url, connect_args=connect_args, future=True, pool_pre_ping=not _is_sqlite(url))
+
+
+def run_migrations(database_url: str | None = None) -> None:
+    """Apply Alembic migrations up to ``head`` (used for Postgres deployments)."""
+    from alembic import command
+    from alembic.config import Config
+
+    root = Path(__file__).resolve().parents[1]
+    cfg = Config()
+    cfg.set_main_option("script_location", str(root / "migrations"))
+    cfg.set_main_option("sqlalchemy.url", (database_url or settings.database_url).replace("%", "%%"))
+    command.upgrade(cfg, "head")
+
+
+def init_db(database_url: str | None = None, engine: Engine | None = None) -> None:
+    """Postgres: ``alembic upgrade head``. SQLite (local/tests): ``create_all`` fallback."""
+    url = database_url or settings.database_url
+    if _is_sqlite(url):
+        Base.metadata.create_all(engine or make_engine(url))
+    else:
+        run_migrations(url)
+
+
 def make_session_factory(database_url: str | None = None) -> sessionmaker[Session]:
     url = database_url or settings.database_url
-    connect_args = {"check_same_thread": False} if url.startswith("sqlite") else {}
-    engine = create_engine(url, connect_args=connect_args, future=True)
-    Base.metadata.create_all(engine)
+    engine = make_engine(url)
+    if _is_sqlite(url):
+        Base.metadata.create_all(engine)
     return sessionmaker(bind=engine, autoflush=False, autocommit=False, expire_on_commit=False)
 
 

@@ -4,15 +4,25 @@ from __future__ import annotations
 
 import time
 from collections import defaultdict
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Any
 
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 
 from .config import settings
+from .db import init_db
 from .routes import auth, health, ideas, profile, runs
 
-app = FastAPI(title="Ideon M1 Gateway & M2 Persistence", version="0.1.0")
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    init_db()  # Postgres: alembic upgrade head; SQLite: create_all
+    yield
+
+
+app = FastAPI(title="Ideon M1 Gateway & M2 Persistence", version="0.2.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,

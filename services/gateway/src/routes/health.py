@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-import os
 import time
 from typing import Any
 
 import httpx
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -15,19 +14,9 @@ from sqlalchemy.orm import Session
 from ..cache import cache
 from ..config import settings
 from ..db import get_db
+from ..services.auth_service import get_current_user_id
 
 router = APIRouter(tags=["ops"])
-
-SERVICE_ENDPOINTS: dict[str, str] = {
-    "orchestrator": os.getenv("ORCHESTRATOR_URL", "http://localhost:8001"),
-    "tool-layer": os.getenv("TOOL_LAYER_URL", "http://localhost:8002"),
-    "kb": os.getenv("KB_URL", "http://localhost:8003"),
-    "agents": os.getenv("AGENTS_URL", "http://localhost:8004"),
-    "scorer": os.getenv("SCORER_URL", "http://localhost:8005"),
-    "verdict": os.getenv("VERDICT_URL", "http://localhost:8006"),
-    "agentops": os.getenv("AGENTOPS_URL", "http://localhost:8007"),
-    "scouts": os.getenv("SCOUTS_URL", "http://localhost:8008"),
-}
 
 
 class ScoutTriggerRequest(BaseModel):
@@ -64,7 +53,7 @@ async def system_status() -> dict[str, Any]:
     """Probe all Ideon microservices and return live status + latency."""
     statuses: list[dict[str, Any]] = [{"name": "gateway", "status": "ok", "latency_ms": 1, "port": 8000}]
     async with httpx.AsyncClient(timeout=2.0) as client:
-        for name, base_url in SERVICE_ENDPOINTS.items():
+        for name, base_url in settings.service_endpoints().items():
             t0 = time.perf_counter()
             try:
                 resp = await client.get(f"{base_url}/health")
@@ -86,8 +75,8 @@ async def system_status() -> dict[str, Any]:
 
 
 @router.get("/system/kb")
-async def system_kb() -> dict[str, Any]:
-    kb_url = SERVICE_ENDPOINTS["kb"]
+async def system_kb(_: str = Depends(get_current_user_id)) -> dict[str, Any]:
+    kb_url = settings.kb_url
     async with httpx.AsyncClient(timeout=5.0) as client:
         stats: dict[str, Any] = {}
         niches: list[dict[str, Any]] = []
@@ -104,7 +93,7 @@ async def system_kb() -> dict[str, Any]:
 
 
 @router.get("/system/agentops")
-async def system_agentops() -> dict[str, Any]:
+async def system_agentops(_: str = Depends(get_current_user_id)) -> dict[str, Any]:
     ops_url = settings.agentops_url
     async with httpx.AsyncClient(timeout=5.0) as client:
         try:
@@ -125,12 +114,15 @@ async def system_agentops() -> dict[str, Any]:
 
 
 @router.post("/system/scout")
-async def trigger_system_scout(req: ScoutTriggerRequest) -> dict[str, Any]:
-    scouts_url = SERVICE_ENDPOINTS["scouts"]
+async def trigger_system_scout(
+    req: ScoutTriggerRequest, _: str = Depends(get_current_user_id)
+) -> dict[str, Any]:
+    scouts_url = settings.scouts_url
     async with httpx.AsyncClient(timeout=30.0) as client:
         resp = await client.post(
             f"{scouts_url}/scout",
             json={"sources": req.sources, "limit": req.limit, "ingest": True},
         )
-        resp.raise_for_status()
+        if resp.status_code >= 400:
+            raise HTTPException(status_code=502, detail=f"Scouts error: {resp.text[:200]}")
         return resp.json()  # type: ignore[no-any-return]

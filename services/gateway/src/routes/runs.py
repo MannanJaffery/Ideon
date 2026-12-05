@@ -16,8 +16,9 @@ from ..cache import cache
 from ..config import settings
 from ..db import ApprovalRow, get_db
 from ..repositories.idea_repo import IdeaRepository
+from ..repositories.run_repo import RunRepository
 from ..repositories.user_repo import UserRepository
-from ..services.auth_service import get_current_user_id
+from ..services.auth_service import get_current_user_id, get_stream_user_id
 
 router = APIRouter(tags=["runs"])
 
@@ -40,6 +41,30 @@ class ApproveRequest(BaseModel):
     approved: bool
 
 
+def _require_owner(db: Session, run_id: str, user_id: str) -> None:
+    """404 (not 403) when the run is unknown or belongs to someone else."""
+    if RunRepository(db).owner_of(run_id) != user_id:
+        raise HTTPException(status_code=404, detail="Run not found")
+
+
+async def _orchestrator(
+    method: str, path: str, *, json: dict[str, Any] | None = None, timeout: float = 60.0
+) -> Any:
+    try:
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            resp = await client.request(method, f"{settings.orchestrator_url}{path}", json=json)
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=502, detail=f"Orchestrator unavailable: {exc}") from exc
+    if resp.status_code >= 400:
+        detail: Any = resp.text
+        try:
+            detail = resp.json().get("detail", detail)
+        except ValueError:
+            pass
+        raise HTTPException(status_code=resp.status_code, detail=detail)
+    return resp.json()
+
+
 @router.post("/discover")
 async def start_discover(
     req: DiscoverRequest,
@@ -51,13 +76,13 @@ async def start_discover(
         raise HTTPException(status_code=404, detail="Profile not found")
 
     run_id = f"run_{uuid.uuid4().hex[:10]}"
-    async with httpx.AsyncClient(timeout=15.0) as client:
-        resp = await client.post(
-            f"{settings.orchestrator_url}/discover",
-            json={"run_id": run_id, "profile": profile.model_dump(mode="json"), "niche_wish": req.niche_wish},
-        )
-        resp.raise_for_status()
-        return resp.json()  # type: ignore[no-any-return]
+    RunRepository(db).register(run_id, user_id, "discover")
+    data = await _orchestrator(
+        "POST",
+        "/discover",
+        json={"run_id": run_id, "profile": profile.model_dump(mode="json"), "niche_wish": req.niche_wish},
+    )
+    return data  # type: ignore[no-any-return]
 
 
 @router.post("/validate")
@@ -77,73 +102,82 @@ async def start_validate(
 
     run_id = f"run_{uuid.uuid4().hex[:10]}"
     idea_id = req.idea_id or f"idea_{uuid.uuid4().hex[:8]}"
-    async with httpx.AsyncClient(timeout=30.0) as client:
-        resp = await client.post(
-            f"{settings.orchestrator_url}/validate",
-            json={
-                "run_id": run_id,
-                "idea_id": idea_id,
-                "title": req.title,
-                "idea_text": req.idea_text,
-                "profile": profile.model_dump(mode="json"),
-            },
+    RunRepository(db).register(run_id, user_id, "validate", idea_id)
+    data = await _orchestrator(
+        "POST",
+        "/validate",
+        json={
+            "run_id": run_id,
+            "idea_id": idea_id,
+            "title": req.title,
+            "idea_text": req.idea_text,
+            "profile": profile.model_dump(mode="json"),
+        },
+    )
+    data["cache_hit"] = False
+    if data.get("result"):
+        verdict_obj = VerdictResult.model_validate(data["result"])
+        IdeaRepository(db).save_idea_verdict(
+            user_id=user_id,
+            title=req.title,
+            idea_text=req.idea_text,
+            source="own",
+            verdict=verdict_obj,
         )
-        resp.raise_for_status()
-        data = resp.json()
-        data["cache_hit"] = False
-        if data.get("result"):
-            verdict_obj = VerdictResult.model_validate(data["result"])
-            IdeaRepository(db).save_idea_verdict(
-                user_id=user_id,
-                title=req.title,
-                idea_text=req.idea_text,
-                source="own",
-                verdict=verdict_obj,
-            )
-            cache.set_json(cache_key, data["result"])
-        return data  # type: ignore[no-any-return]
+        cache.set_json(cache_key, data["result"])
+    return data  # type: ignore[no-any-return]
 
 
 @router.get("/runs/{run_id}")
-async def get_run_status(run_id: str, _: str = Depends(get_current_user_id)) -> dict[str, Any]:
-    async with httpx.AsyncClient(timeout=10.0) as client:
-        resp = await client.get(f"{settings.orchestrator_url}/runs/{run_id}")
-        if resp.status_code == 404:
-            raise HTTPException(status_code=404, detail="Run not found")
-        resp.raise_for_status()
-        return resp.json()  # type: ignore[no-any-return]
+async def get_run_status(
+    run_id: str, user_id: str = Depends(get_current_user_id), db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    _require_owner(db, run_id, user_id)
+    return await _orchestrator("GET", f"/runs/{run_id}", timeout=10.0)  # type: ignore[no-any-return]
 
 
 @router.get("/runs/{run_id}/events")
-async def stream_run_events(run_id: str) -> StreamingResponse:
+async def stream_run_events(
+    run_id: str,
+    user_id: str = Depends(get_stream_user_id),
+    db: Session = Depends(get_db),
+) -> StreamingResponse:
+    _require_owner(db, run_id, user_id)
+
     async def event_stream() -> Any:
         async with httpx.AsyncClient(timeout=None) as client:
             async with client.stream("GET", f"{settings.orchestrator_url}/runs/{run_id}/events") as resp:
                 async for chunk in resp.aiter_bytes():
                     yield chunk
 
-    return StreamingResponse(event_stream(), media_type="text/event-stream")
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 @router.post("/runs/{run_id}/answer")
 async def answer_clarifying(
-    run_id: str, req: AnswerRequest, _: str = Depends(get_current_user_id)
+    run_id: str,
+    req: AnswerRequest,
+    user_id: str = Depends(get_current_user_id),
+    db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    async with httpx.AsyncClient(timeout=10.0) as client:
-        resp = await client.post(
-            f"{settings.orchestrator_url}/runs/{run_id}/answer", json={"answer": req.answer}
-        )
-        resp.raise_for_status()
-        return resp.json()  # type: ignore[no-any-return]
+    _require_owner(db, run_id, user_id)
+    return await _orchestrator(  # type: ignore[no-any-return]
+        "POST", f"/runs/{run_id}/answer", json={"answer": req.answer}, timeout=10.0
+    )
 
 
 @router.post("/runs/{run_id}/approve")
 async def approve_step(
     run_id: str,
     req: ApproveRequest,
-    _: str = Depends(get_current_user_id),
+    user_id: str = Depends(get_current_user_id),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
+    _require_owner(db, run_id, user_id)
     row = db.query(ApprovalRow).filter(ApprovalRow.run_id == run_id).first()
     decision = "approved" if req.approved else "declined"
     if row is None:
@@ -152,10 +186,14 @@ async def approve_step(
     else:
         row.decision = decision
     db.commit()
+    return await _orchestrator(  # type: ignore[no-any-return]
+        "POST", f"/runs/{run_id}/approve", json={"approved": req.approved}, timeout=10.0
+    )
 
-    async with httpx.AsyncClient(timeout=10.0) as client:
-        resp = await client.post(
-            f"{settings.orchestrator_url}/runs/{run_id}/approve", json={"approved": req.approved}
-        )
-        resp.raise_for_status()
-        return resp.json()  # type: ignore[no-any-return]
+
+@router.post("/runs/{run_id}/cancel")
+async def cancel_run(
+    run_id: str, user_id: str = Depends(get_current_user_id), db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    _require_owner(db, run_id, user_id)
+    return await _orchestrator("POST", f"/runs/{run_id}/cancel", json={}, timeout=10.0)  # type: ignore[no-any-return]

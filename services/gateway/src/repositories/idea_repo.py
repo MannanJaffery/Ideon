@@ -52,6 +52,10 @@ class IdeaRepository:
             )
         return results
 
+    def get_idea(self, idea_id: str, user_id: str) -> IdeaRow | None:
+        """Return the idea only when it belongs to ``user_id`` (None otherwise: never leak existence)."""
+        return self.db.query(IdeaRow).filter(IdeaRow.id == idea_id, IdeaRow.user_id == user_id).first()
+
     def get_versions(self, idea_id: str) -> list[dict[str, Any]]:
         versions = (
             self.db.query(IdeaVersionRow)
@@ -86,9 +90,7 @@ class IdeaRepository:
             self.db.add(idea)
 
         ver_id = f"{verdict.idea_id}_v{verdict.version}_{uuid.uuid4().hex[:6]}"
-        ver_row = IdeaVersionRow(
-            id=ver_id, idea_id=verdict.idea_id, version=verdict.version, text=idea_text
-        )
+        ver_row = IdeaVersionRow(id=ver_id, idea_id=verdict.idea_id, version=verdict.version, text=idea_text)
         self.db.add(ver_row)
 
         verdict_id = f"vrd_{uuid.uuid4().hex[:10]}"
