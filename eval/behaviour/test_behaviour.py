@@ -182,11 +182,13 @@ def test_scorer_service_invalid_json_triggers_retry_and_logged_fallback() -> Non
 def _scout_fetch_with_timeouts() -> Any:
     fx = load_fixture("tool_timeout")
 
-    async def fake_fetch(_client: Any, url: str, headers: dict[str, str] | None = None) -> str:
-        if url in fx["timeouts"]:
+    async def fake_fetch(_client: Any, url: str, headers: dict[str, str] | None = None, **_kw: Any) -> str:
+        if url in fx["timeouts"] or "hacker-news" in url or "hn.algolia.com" in url:
             raise httpx.ReadTimeout("Simulated M5 timeout")
-        if "api.github.com" in url:
-            return json.dumps(fx["github_search_response"])
+        if "api.github.com/search/repositories" in url:
+            if "page=1" in url or "page=" not in url:
+                return json.dumps(fx["github_search_response"])
+            return json.dumps({"items": []})
         raise httpx.ConnectError("unexpected url " + url)
 
     return AsyncMock(side_effect=fake_fetch)
@@ -194,19 +196,21 @@ def _scout_fetch_with_timeouts() -> Any:
 
 def test_scouts_keep_going_when_one_source_times_out_and_report_the_error() -> None:
     client = TestClient(scouts_app)
-    with patch("services.scouts.src.main.run_scout", new=_run_scout_with(_scout_fetch_with_timeouts())):
+    with patch("services.scouts.src.connectors._fetch_via_m5", new=_scout_fetch_with_timeouts()):
         resp = client.post("/scout", json={"sources": ["hackernews", "github"], "limit": 5, "ingest": False})
     assert resp.status_code == 200
     data = resp.json()
     assert data["fetched"] == 2 and data["ingested"] == 0  # the GitHub cards survived
-    assert data["errors"] == {"hackernews": "Simulated M5 timeout"}
+    assert data["errors"] == {"hackernews": "ReadTimeout: Simulated M5 timeout"}
 
 
 def test_scouts_return_a_structured_502_when_every_source_times_out() -> None:
     client = TestClient(scouts_app)
-    with patch("services.scouts.src.main.run_scout", new=_run_scout_with(_scout_fetch_with_timeouts())):
+    with patch("services.scouts.src.connectors._fetch_via_m5", new=_scout_fetch_with_timeouts()):
         resp = client.post("/scout", json={"sources": ["hackernews"], "limit": 5, "ingest": False})
-    assert resp.status_code == 502 and resp.json()["detail"] == {"hackernews": "Simulated M5 timeout"}
+    assert resp.status_code == 502 and resp.json()["detail"] == {
+        "hackernews": "ReadTimeout: Simulated M5 timeout"
+    }
 
 
 async def test_connector_primitive_raises_but_the_scout_service_wraps_it() -> None:
