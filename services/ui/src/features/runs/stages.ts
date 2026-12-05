@@ -77,7 +77,7 @@ export function buildStageSteps(workflow: Run["workflow"] | undefined, events: R
   for (const e of events) if (e.stage && !seen.includes(e.stage)) seen.push(e.stage);
   const ordered = ALL_ORDER.filter((s) => base.includes(s) || seen.includes(s));
   const extra = seen.filter((s) => !ordered.includes(s));
-  const stages = [...ordered, ...extra];
+  const stages = [...ordered, ...extra].filter((s) => !finished || seen.includes(s));
   const lastSeen = seen.length ? seen[seen.length - 1] : undefined;
   const lastIdx = lastSeen ? stages.indexOf(lastSeen) : -1;
   return stages.map((stage, i) => {

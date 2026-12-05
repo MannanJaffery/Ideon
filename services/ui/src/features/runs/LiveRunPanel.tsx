@@ -122,7 +122,7 @@ export function RunEventRow({ event, startMs }: { event: RunEvent; startMs: numb
       <div className="min-w-0 flex-1 space-y-1.5">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           {event.agent && <span className="text-sm font-semibold">{titleCase(event.agent)}</span>}
-          {event.stage && (
+          {event.stage && (STAGE_LABELS[event.stage] ?? titleCase(event.stage)) !== titleCase(event.agent ?? "") && (
             <span className="rounded-full bg-primary-soft px-2 py-0.5 text-[11px] font-medium text-primary-soft-foreground">
               {STAGE_LABELS[event.stage] ?? titleCase(event.stage)}
             </span>
