@@ -90,6 +90,7 @@ class RunState:
     # Inputs of the run (request payload) and persisted step outputs (survive restarts, enable resume).
     request: dict[str, Any] = field(default_factory=dict)
     step_outputs: dict[str, Any] = field(default_factory=dict)
+    step_keys: dict[str, str] = field(default_factory=dict)
     approved_steps: list[str] = field(default_factory=list)
     answers: list[dict[str, str]] = field(default_factory=list)
     limits: dict[str, float] = field(default_factory=dict)
@@ -153,6 +154,7 @@ class RunState:
             "error": self.error,
             "request": self.request,
             "step_outputs": self.step_outputs,
+            "step_keys": self.step_keys,
             "approved_steps": self.approved_steps,
             "answers": self.answers,
             "limits": self.limits,

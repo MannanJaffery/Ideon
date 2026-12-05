@@ -125,6 +125,7 @@ async def answer_question(run_id: str, payload: AnswerPayload) -> dict[str, Any]
     run = _run_or_404(run_id)
     if run.status != RunStatus.WAITING_CLARIFICATION:
         raise HTTPException(status_code=409, detail=f"Run is {run.status.value}, not waiting for an answer")
+    get_engine().answer(run, payload.answer.strip())
     return {"run_id": run_id, "status": run.status.value}
 
 

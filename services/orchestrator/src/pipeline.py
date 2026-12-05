@@ -7,10 +7,10 @@ from typing import Any
 
 from ideon_schemas import EvidenceItem, StudentProfile
 
-from . import clients
+from . import clarify, clients
 from .engine import Engine
 from .estimation import heuristic_estimate
-from .models import Call, StepResult
+from .models import Call, StepResult, WaitClarification
 from .state import RunState, RunStatus
 
 
@@ -66,8 +66,8 @@ async def evidence_step(eng: Engine, query: str) -> StepResult:
     )
 
 
-async def estimate_step(idea_text: str) -> StepResult:
-    est = heuristic_estimate(idea_text)
+async def estimate_step(idea_text: str, scope_factor: float = 1.0) -> StepResult:
+    est = heuristic_estimate(idea_text, scope_factor)
     return StepResult(
         {"estimate": est},
         [
@@ -178,10 +178,22 @@ async def validate_core(
     title: str,
     idea_text: str,
     profile: StudentProfile,
+    clarify_enabled: bool = False,
 ) -> dict[str, Any]:
+    """Shared validation steps. Every step is keyed on its inputs so a clarification answer re-runs only
+    the steps whose inputs actually changed (evidence retrieval is reused)."""
     p = profile.model_dump(mode="json")
-    intake = await eng.step(run, f"{prefix}intake", "intake", "intake", lambda: intake_step(title, idea_text))
+    avail = profile.total_available_hours
+    intake = await eng.step(
+        run,
+        f"{prefix}intake",
+        "intake",
+        "intake",
+        lambda: intake_step(title, idea_text),
+        inputs={"title": title, "idea_text": idea_text},
+    )
     text = intake["idea_text"]
+    context = clarify.idea_context(text, run.answers)
 
     ev = await eng.step(
         run,
@@ -191,20 +203,43 @@ async def validate_core(
         lambda: evidence_step(eng, text),
         on_fail="continue",
         default={"evidence": [], "n_sources": 0, "n_platforms": 0},
+        inputs={"query": text},
+        cacheable=True,
     )
     evidence = ev["evidence"]
 
-    est = (await eng.step(run, f"{prefix}estimate", "estimate", "estimator", lambda: estimate_step(text)))[
-        "estimate"
-    ]
+    factor = clarify.scope_factor(run.answers)
+    est = (
+        await eng.step(
+            run,
+            f"{prefix}estimate",
+            "estimate",
+            "estimator",
+            lambda: estimate_step(context, factor),
+            inputs={"context": context, "scope_factor": factor},
+            cacheable=True,
+        )
+    )["estimate"]
     hours = float(est["estimated_hours"])
+
+    if clarify_enabled and clarify.SCOPE not in clarify.answered_ids(run.answers):
+        question = clarify.scope_question(est, avail)
+        if question:
+            raise WaitClarification(question)
 
     scored = await eng.step(
         run,
         f"{prefix}scorers",
         "scorers",
         "validation_scorers",
-        lambda: scorers_step(eng, text, p, evidence, hours),
+        lambda: scorers_step(eng, context, p, evidence, hours),
+        inputs={
+            "context": context,
+            "profile": p,
+            "evidence": [e["evidence_id"] for e in evidence],
+            "hours": hours,
+        },
+        cacheable=True,
     )
 
     verdict_payload = {
@@ -219,9 +254,19 @@ async def validate_core(
     }
     verdict = (
         await eng.step(
-            run, f"{prefix}verdict", "verdict", "verdict_engine", lambda: verdict_step(eng, verdict_payload)
+            run,
+            f"{prefix}verdict",
+            "verdict",
+            "verdict_engine",
+            lambda: verdict_step(eng, verdict_payload),
+            inputs=verdict_payload,
         )
     )["verdict"]
+
+    if clarify_enabled and clarify.TARGET_USER not in clarify.answered_ids(run.answers):
+        question = clarify.target_user_question(text, verdict)
+        if question:
+            raise WaitClarification(question)
 
     return {
         **verdict,
@@ -285,6 +330,7 @@ async def validate_workflow(eng: Engine, run: RunState) -> None:
         title=req["title"],
         idea_text=req["idea_text"],
         profile=profile,
+        clarify_enabled=True,
     )
     stored = await eng.step(
         run,

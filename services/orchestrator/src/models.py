@@ -48,3 +48,11 @@ class WaitApproval(Exception):
         super().__init__(pending.get("reason", "approval required"))
         self.step = step
         self.pending = pending
+
+
+class WaitClarification(Exception):
+    """An unknown that could change the verdict needs a human answer before the run can continue."""
+
+    def __init__(self, question: dict[str, Any]) -> None:
+        super().__init__(question.get("question", "clarification required"))
+        self.question = question

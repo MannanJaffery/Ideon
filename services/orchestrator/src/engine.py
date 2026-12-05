@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
@@ -12,7 +13,7 @@ from ideon_schemas import TraceKind, TraceRecord
 
 from . import budget, clients
 from .config import OrchestratorSettings, settings
-from .models import Call, RunCancelled, StepFailure, StepResult, WaitApproval
+from .models import Call, RunCancelled, StepFailure, StepResult, WaitApproval, WaitClarification
 from .retry import ServiceError, retry_async
 from .state import TERMINAL_STATUSES, InvalidTransition, RunState, RunStatus
 from .store import StateStore
@@ -230,11 +231,36 @@ class Engine:
         on_fail: str = "fail",
         default: dict[str, Any] | None = None,
         timeout: float | None = None,
+        inputs: dict[str, Any] | None = None,
+        cacheable: bool = False,
     ) -> dict[str, Any]:
-        """Run one named step: skip if already done, apply timeout + retries, record calls, persist output."""
-        if name in run.step_outputs:
+        """Run one named step: skip if already done, apply timeout + retries, record calls, persist output.
+
+        With ``inputs`` the step is identified by a hash of them: unchanged inputs mean the stored output is
+        still valid (the step is skipped), changed inputs re-run just this step, and ``cacheable`` steps
+        reuse a previously computed output for identical inputs (the step cache).
+        """
+        key = self.step_key(name, inputs) if inputs is not None else None
+        if name in run.step_outputs and (key is None or run.step_keys.get(name, key) == key):
             return run.step_outputs[name]  # type: ignore[no-any-return]
         self.check_cancel(run)
+        if key is not None and cacheable:
+            hit = self.store.cache_get(key)
+            if hit is not None:
+                run.step_outputs[name] = hit["output"]
+                run.step_keys[name] = key
+                event = self.emit(
+                    run,
+                    "decision",
+                    f"Reused cached {stage} result (inputs unchanged)",
+                    stage=stage,
+                    agent=agent,
+                    cache_hit=True,
+                    latency_ms=0,
+                )
+                self.trace(run, event, "decision", agent=agent)
+                self.save(run)
+                return hit["output"]  # type: ignore[no-any-return]
         est = budget.ESTIMATES.get(name.split(":")[-1])
         if est is not None and name not in run.approved_steps:
             reasons = budget.exceeded(run, est, self.cfg)
@@ -264,6 +290,8 @@ class Engine:
             self.trace(run, event, "decision", agent=agent, retries=exc.attempts - 1, error=str(exc)[:200])
             if on_fail == "continue":
                 run.step_outputs[name] = {**(default or {}), "error": str(exc)}
+                if key is not None:
+                    run.step_keys[name] = key
                 run.steps_executed += 1
                 self.save(run)
                 return run.step_outputs[name]  # type: ignore[no-any-return]
@@ -273,8 +301,17 @@ class Engine:
             self.record_call(run, stage, call, retries=retries)
         run.step_outputs[name] = result.output
         run.steps_executed += 1
+        if key is not None:
+            run.step_keys[name] = key
+            if cacheable and "error" not in result.output:
+                ttl = self.cfg.cache_ttls.get(name.split(":")[-1], 3600)
+                self.store.cache_set(key, {"output": result.output}, ttl=ttl)
         self.save(run)
         return result.output
+
+    def step_key(self, name: str, inputs: dict[str, Any]) -> str:
+        blob = json.dumps([name.split(":")[-1], inputs, self.cfg.cache_salt], sort_keys=True, default=str)
+        return hashlib.sha256(blob.encode("utf-8")).hexdigest()
 
     # ----- execution -----------------------------------------------------------------------------
     async def execute(self, run: RunState) -> None:
@@ -284,6 +321,10 @@ class Engine:
             await workflow(self, run)
         except RunCancelled:
             self._finish_cancelled(run)
+        except WaitClarification as ask:
+            run.clarifying_question = ask.question
+            self.emit(run, "clarify", ask.question["question"], payload=ask.question)
+            self.set_status(run, RunStatus.WAITING_CLARIFICATION)
         except WaitApproval as pause:
             run.pending_approval = pause.pending
             self.emit(run, "approval", pause.pending["reason"], payload=pause.pending)
@@ -328,6 +369,19 @@ class Engine:
         run.approved_steps.append(step)
         budget.extend_limits(run, est, self.cfg)
         self.emit(run, "decision", f"Approved {pending['action']}; budget raised to ${run.budget_usd:.4f}")
+        self.set_status(run, RunStatus.RUNNING)
+        self.launch(run)
+        return run
+
+    def answer(self, run: RunState, text: str) -> RunState:
+        """Merge the student's answer into the run context and resume; only affected steps re-run."""
+        if run.status != RunStatus.WAITING_CLARIFICATION or run.clarifying_question is None:
+            raise InvalidTransition(run.status, RunStatus.RUNNING)
+        question = run.clarifying_question
+        run.answers.append({"question_id": question["question_id"], "answer": text})
+        self.emit(
+            run, "decision", f"Answer received for '{question['question_id']}'; re-running affected steps"
+        )
         self.set_status(run, RunStatus.RUNNING)
         self.launch(run)
         return run

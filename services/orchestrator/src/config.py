@@ -72,6 +72,10 @@ class OrchestratorSettings:
     max_steps: int = field(default_factory=lambda: _int("MAX_STEPS", 80))
     page_cost_usd: float = field(default_factory=lambda: _float("PAGE_COST_USD", 0.0))
     model_prices: dict[str, tuple[float, float]] = field(default_factory=_prices)
+    cache_salt: str = field(default_factory=lambda: _env("STEP_CACHE_SALT", ""))
+    cache_ttls: dict[str, int] = field(
+        default_factory=lambda: {"evidence": 900, "estimate": 21600, "scorers": 21600}
+    )
     heartbeat_seconds: float = field(default_factory=lambda: _float("SSE_HEARTBEAT_SECONDS", 15.0))
     step_timeouts: dict[str, float] = field(default_factory=_timeouts)
     default_step_timeout: float = field(default_factory=lambda: _float("STEP_TIMEOUT_DEFAULT", 60.0))
