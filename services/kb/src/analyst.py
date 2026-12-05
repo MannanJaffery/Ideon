@@ -31,6 +31,7 @@ GENERIC_TAGS = set(
     """hackernews showhn askhn github reddit yc startup launch producthunt sideproject hn general launched
     product app tool github-issue news active inactive acquired public unknown prototype""".split()
 )
+BATCH_CODE = re.compile(r"[a-z]\d{2}")  # YC batch codes such as s26 / w25
 GENERIC_TERMS = set(
     """show ask hn http https com www app tool tools build built building using use used new like just want
     make made open source github repo project simple easy free best get one can also need help way time people
@@ -42,7 +43,7 @@ GENERIC_TERMS = set(
     fall york london usa inc ltd llc start think know good feel day long lean faster inspired did love try run
     written better great lots many much makes making wanted upvotes sure tell doing feedback started
     features questions area currently solution multiple curious lately november december today
-    tried""".split()
+    tried modern media labs world digital online smart global tech technology service services""".split()
 )
 COMPLAINT_CUES = re.compile(
     r"\b(annoying|frustrat\w*|painful|pain point|hate|wish|struggl\w*|tedious|too slow|slow|broken|"
@@ -143,7 +144,7 @@ def _top_terms(tfidf: Any, members: list[int], vocab: list[str], n: int = 10) ->
         term = vocab[int(idx)]
         if cluster_df[int(idx)] < 0.12 and len(out) >= 3:
             break
-        if term in GENERIC_TERMS or term.isdigit() or cluster_df[int(idx)] <= 0:
+        if term in GENERIC_TERMS or term.isdigit() or BATCH_CODE.fullmatch(term) or cluster_df[int(idx)] <= 0:
             continue
         out.append(term)
         if len(out) >= n:
