@@ -43,7 +43,6 @@ models/
 /services/*/data/
 !jobs/finetune/data/
 jobs/finetune/train_config.json
-train_run.json
 outputs/
 traces/*.jsonl
 !traces/.gitkeep
@@ -53,6 +52,7 @@ traces/*.jsonl
 .idea/
 .DS_Store
 Thumbs.db
-Project_Guide
-projectideon_colab_bundle.zip
+ideon_eval_bundle.zip
+# Colab bundles (rebuilt by scripts/make_colab_bundle.py)
+ideon_colab_bundle.zip
 ideon_eval_bundle.zip
