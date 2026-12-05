@@ -1,4 +1,4 @@
-"""Build ideon_colab_bundle.zip (code + data needed by notebooks/colab_run_all.ipynb) - no GitHub access needed."""
+"""Build ideon_colab_bundle.zip (code + data for notebooks/colab_run_all.ipynb); no GitHub access needed."""
 
 from __future__ import annotations
 

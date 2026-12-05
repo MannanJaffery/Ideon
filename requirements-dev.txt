@@ -1,17 +1,21 @@
-pydantic>=2.7,<3.0
-fastapi>=0.115.0
-uvicorn[standard]>=0.32.0
-httpx>=0.27.0
-pyyaml>=6.0.2
-pytest>=8.3.0
-pytest-asyncio>=0.24.0
-ruff>=0.11.0
-mypy>=1.15.0
-types-PyYAML>=6.0.12
-sqlalchemy>=2.0.36
-alembic>=1.14.0
-redis>=5.2.0
-pyjwt>=2.10.0
-numpy>=1.26
-scikit-learn>=1.4
-qdrant-client>=1.12
+# Development / CI toolchain. Tools are pinned exactly so lint and type results are reproducible
+# (an unpinned ruff/mypy adds new rules and breaks CI without any code change).
+ruff==0.11.8
+mypy==1.15.0
+pytest==8.3.5
+pytest-asyncio==0.25.3
+types-PyYAML==6.0.12.20250402
+
+# Runtime libraries needed to import and test every service from one environment.
+pydantic==2.11.4
+fastapi==0.115.12
+uvicorn[standard]==0.34.2
+httpx==0.28.1
+pyyaml>=6.0.2,<7
+sqlalchemy==2.0.38
+alembic==1.14.1
+redis==5.2.1
+pyjwt>=2.10,<3
+numpy>=1.26,<3
+scikit-learn>=1.4,<2
+qdrant-client>=1.12,<2

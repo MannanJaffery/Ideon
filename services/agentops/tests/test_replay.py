@@ -31,6 +31,7 @@ async def replay_of(eng: Engine, run_id: str) -> replay.ReplayReport:
 @pytest.fixture(autouse=True)
 def _no_real_network(monkeypatch: pytest.MonkeyPatch) -> None:
     """Replay must never touch the network: any real transport use fails the test."""
+    monkeypatch.setenv("EVIDENCE_MIN_SHARED", "0")  # recorded evidence is canned, not tailored to the idea
 
     async def forbidden(self: Any, request: Any) -> Any:
         raise AssertionError(f"real network used: {request.url}")

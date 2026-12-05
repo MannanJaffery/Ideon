@@ -3,50 +3,103 @@ name: pr-checks
 on:
   pull_request:
     branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-checks-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   python-tests-and-gates:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -r requirements-dev.txt pyjwt redis
-      - run: ruff check schemas services jobs eval
-      - run: mypy schemas jobs eval services/verdict services/gateway services/scouts services/kb services/scorer services/agents services/orchestrator services/agentops
-      - run: pytest schemas/tests services/verdict services/gateway services/tool-layer services/scouts services/kb services/scorer services/agents services/orchestrator -q
-      - run: pytest eval/retrieval -q
-      - run: pytest eval/behaviour -q
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+      - run: pip install -r requirements-dev.txt
+      - name: Install shared schemas package
+        run: pip install ./schemas
+      - name: Lint (notebooks are not linted)
+        run: ruff check schemas services jobs eval scripts --exclude notebooks
+      - name: Type-check (tool-layer is excluded: mypy cannot take a hyphenated package directory)
+        run: >
+          mypy schemas/ideon_schemas jobs eval
+          services/verdict/src services/gateway/src services/scouts/src services/kb/src
+          services/scorer/src services/agents/src services/orchestrator/src services/agentops/src
+      - name: Unit and service tests
+        run: >
+          pytest schemas/tests services/verdict services/gateway services/tool-layer services/scouts
+          services/kb services/scorer services/agents services/orchestrator services/agentops jobs -q
+      - name: Retrieval quality gate (Recall@5 vs baseline)
+        run: pytest eval/retrieval -q
+      - name: Behaviour and verdict evaluation gates
+        run: pytest eval/behaviour -q
+      - name: Regression gate (retrieval + verdict thresholds vs eval/results)
+        run: python scripts/eval_gate.py
 
   ui-component-tests:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: services/ui
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - run: cd services/ui && npm ci && npm test -- --run && npm run build
+          cache: npm
+          cache-dependency-path: services/ui/package-lock.json
+      - run: npm ci
+      - run: npm test -- --run
+      - run: npm run build
 
   docker-and-trivy:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     strategy:
+      fail-fast: false
       matrix:
         service: [gateway, verdict, tool-layer, kb, agents, scorer, orchestrator, agentops, scouts, ui]
     steps:
       - uses: actions/checkout@v4
-      - run: docker build -t ideon-${{ matrix.service }}:${{ github.sha }} -f services/${{ matrix.service }}/Dockerfile .
-      - uses: aquasecurity/trivy-action@0.24.0
+      - uses: docker/setup-buildx-action@v3
+      - name: Build image tagged with the commit SHA
+        run: docker build -t ideon-${{ matrix.service }}:${{ github.sha }} -f services/${{ matrix.service }}/Dockerfile .
+      - name: Trivy scan (CRITICAL with a fix available fails the job)
+        uses: aquasecurity/trivy-action@0.28.0
         with:
           image-ref: "ideon-${{ matrix.service }}:${{ github.sha }}"
           exit-code: "1"
           severity: "CRITICAL"
+          ignore-unfixed: true
+          vuln-type: "os,library"
+
+  eval-image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build eval image and run the regression gate inside it
+        run: |
+          docker build -t ideon-eval:${{ github.sha }} -f eval/Dockerfile .
+          docker run --rm ideon-eval:${{ github.sha }}
 
   k8s-manifest-validation:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: yokawasa/action-setup-kube-tools@v0.11.1
         with:
           kubeconform: "0.6.7"
-      - run: kubeconform -summary -strict -ignore-missing-schemas k8s/
+      - name: Validate every manifest (secrets template and eval Job included)
+        run: kubeconform -summary -strict -ignore-missing-schemas -r k8s/

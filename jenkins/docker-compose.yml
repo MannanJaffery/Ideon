@@ -1,0 +1,35 @@
+# Jenkins for the Ideon pipeline, running in Docker on your machine.
+#   docker compose -f jenkins/docker-compose.yml up -d --build
+#   open http://localhost:8081 ; initial password: docker compose -f jenkins/docker-compose.yml exec jenkins cat /var/jenkins_home/secrets/initialAdminPassword
+#
+# Credentials to create in Jenkins (Manage Jenkins -> Credentials):
+#   id `ideon-kubeconfig`  kind "Secret file"  -> a kubeconfig whose server address is reachable FROM the container
+#                                                 (Docker Desktop: use https://kubernetes.docker.internal:6443 or `kind get kubeconfig --internal`)
+#   registry push access is assumed to be open for localhost:5000 (see `registry` below); for a real registry add a
+#   `docker login` step/credential.
+# Pipeline job: "Pipeline script from SCM", repo = this repository, script path `Jenkinsfile`.
+#
+# SECURITY: mounting the Docker socket gives the Jenkins container root-equivalent control of the host Docker daemon.
+# Use only on a development machine.
+services:
+  jenkins:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    user: root
+    ports:
+      - "127.0.0.1:8081:8080"
+    volumes:
+      - jenkins_home:/var/jenkins_home
+      - /var/run/docker.sock:/var/run/docker.sock
+    restart: unless-stopped
+  registry:
+    image: registry:2.8.3
+    ports:
+      - "127.0.0.1:5000:5000"
+    volumes:
+      - registry_data:/var/lib/registry
+    restart: unless-stopped
+volumes:
+  jenkins_home:
+  registry_data:
