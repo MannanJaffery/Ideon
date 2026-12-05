@@ -77,7 +77,9 @@ def main(argv: list[str] | None = None) -> int:
         [
             {
                 "text": tokenizer.apply_chat_template(
-                    r["messages"], tokenize=False, add_generation_prompt=False
+                    r["messages"],
+                    tokenize=False,
+                    add_generation_prompt=False,  # type: ignore[arg-type]
                 )
             }
             for r in rows
