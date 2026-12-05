@@ -17,6 +17,7 @@ from services.agents.src.main import app
 
 from .conftest import PROFILE, GroqMock, completion, evidence
 
+INCUMBENT_CLAIM = "Teams already have an existing alternative tool for flaky tests"
 GOOD_IDEAS = {
     "ideas": [
         {
@@ -189,8 +190,20 @@ def test_resolve_round_rules() -> None:
     ]
     cands[3].estimated_hours = 5000  # exceeds the student's 100 available hours
     objections = [
-        _objection("gen_1", "fatal and supported", "fatal", "card_1#c0", "competition"),
-        _objection("gen_2", "major and supported", "major", "card_1#c0", "competition"),
+        _objection(
+            "gen_1",
+            "Teams already have an existing alternative tool for flaky tests",
+            "fatal",
+            "card_1#c0",
+            "competition",
+        ),
+        _objection(
+            "gen_2",
+            "Teams already have an existing alternative tool for flaky tests",
+            "major",
+            "card_1#c0",
+            "competition",
+        ),
         _objection("gen_3", "fatal but fabricated", "fatal", "card_999#c0", "risk"),
     ]
     res = resolve_round(cands, objections, pool, PROFILE, round_num=1)

@@ -69,6 +69,17 @@ def evidence_view(evidence: list[EvidenceItem], limit: int = 12) -> list[dict[st
     return out
 
 
+def candidates_view(candidates: list[Candidate]) -> list[dict[str, Any]]:
+    """Candidates as shown to a model (titles/texts pass through the injection rail)."""
+    out = []
+    for c in candidates:
+        view = c.model_dump()
+        view["title"] = sanitize_untrusted(c.title)[0]
+        view["text"] = sanitize_untrusted(c.text)[0]
+        out.append(view)
+    return out
+
+
 def valid_ids(ids: list[str], pool: set[str]) -> list[str]:
     seen: list[str] = []
     for i in ids:
@@ -89,14 +100,14 @@ def system_prompt(name: str, model_cls: type[BaseModel]) -> str:
 
 def _profile_view(profile: StudentProfile) -> dict[str, Any]:
     return {
-        "skills": profile.skills,
+        "skills": [sanitize_untrusted(x)[0] for x in profile.skills],
         "hours_per_week": profile.hours_per_week,
         "weeks_available": profile.weeks_available,
         "team_size": profile.team_size,
         "total_available_hours": profile.total_available_hours,
         "compute": profile.compute.value,
         "goal": profile.goal.value,
-        "interests": profile.interests,
+        "interests": [sanitize_untrusted(x)[0] for x in profile.interests],
     }
 
 
@@ -286,7 +297,7 @@ async def run_gap_analyst(
 ) -> tuple[list[dict[str, Any]], AgentCall]:
     pool = {e.evidence_id for e in evidence}
     payload = {
-        "ideas": [c.model_dump() for c in candidates],
+        "ideas": candidates_view(candidates),
         "evidence": evidence_view(evidence),
     }
     reason = ""
@@ -357,7 +368,7 @@ async def run_skeptic(
     pool = {e.evidence_id for e in evidence}
     payload = {
         "student_profile": _profile_view(profile),
-        "ideas": [c.model_dump() for c in candidates],
+        "ideas": candidates_view(candidates),
         "gap_analysis": gaps,
         "evidence": evidence_view(evidence),
     }

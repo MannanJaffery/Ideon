@@ -10,7 +10,7 @@ from ideon_schemas import EvidenceItem, StudentProfile
 from . import clarify, clients
 from .engine import Engine
 from .estimation import heuristic_estimate
-from .models import Call, StepResult, WaitClarification
+from .models import Call, InputBlocked, StepResult, WaitClarification
 from .state import RunState, RunStatus
 
 
@@ -37,11 +37,38 @@ def _clean_text(text: str) -> str:
 # --------------------------------------------------------------------------------------------------
 # Step implementations
 # --------------------------------------------------------------------------------------------------
-async def intake_step(title: str, idea_text: str) -> StepResult:
-    cleaned = _clean_text(idea_text)
+async def rail_check(
+    eng: Engine,
+    texts: dict[str, str],
+    lists: dict[str, list[str]],
+    *,
+    agent: str = "input_rail",
+) -> StepResult:
+    """M12 input rail: block injected user text, sanitise profile lists. Counted as blocked_injections."""
+    data, ms = await clients.request_json(
+        "POST", f"{eng.cfg.agents_url}/rail", json={"texts": texts, "lists": lists}, timeout=10.0
+    )
+    blocked: dict[str, str] = data.get("blocked", {})
+    count = int(data.get("blocked_injections", 0))
+    if blocked:
+        message = f"Input rail blocked {', '.join(blocked)} (prompt-injection pattern)"
+    elif count:
+        message = f"Input rail removed {count} injection-like profile item(s)"
+    else:
+        message = "Input rail passed"
     return StepResult(
-        {"title": _clean_text(title), "idea_text": cleaned},
-        [Call("decision", "intake", f"Accepted idea ({len(cleaned.split())} words)")],
+        {"texts": data["texts"], "lists": data["lists"], "blocked": blocked, "blocked_injections": count},
+        [
+            Call(
+                "decision",
+                agent,
+                message,
+                tool="agents.rail",
+                latency_ms=ms,
+                error="blocked_injection" if blocked else None,
+                payload={"blocked_injections": count},
+            )
+        ],
     )
 
 
@@ -236,14 +263,27 @@ async def validate_core(
     the steps whose inputs actually changed (evidence retrieval is reused)."""
     p = profile.model_dump(mode="json")
     avail = profile.total_available_hours
-    intake = await eng.step(
+    railed = await eng.step(
         run,
         f"{prefix}intake",
         "intake",
-        "intake",
-        lambda: intake_step(title, idea_text),
-        inputs={"title": title, "idea_text": idea_text},
+        "input_rail",
+        lambda: rail_check(
+            eng,
+            {"title": title, "idea_text": idea_text},
+            {"skills": profile.skills, "interests": profile.interests},
+        ),
+        inputs={"title": title, "idea_text": idea_text, "skills": profile.skills},
     )
+    if railed["blocked"]:
+        raise InputBlocked(
+            "Input blocked by the injection guardrail: " + ", ".join(sorted(railed["blocked"]))
+        )
+    intake = {
+        "title": _clean_text(railed["texts"]["title"]),
+        "idea_text": _clean_text(railed["texts"]["idea_text"]),
+    }
+    p = {**p, "skills": railed["lists"]["skills"], "interests": railed["lists"]["interests"]}
     text = intake["idea_text"]
     context = clarify.idea_context(text, run.answers)
 
@@ -332,7 +372,7 @@ async def validate_core(
     }
 
 
-def _snapshot(run: RunState, profile: StudentProfile, result: dict[str, Any]) -> dict[str, Any]:
+def _snapshot(run: RunState, profile: StudentProfile, result: dict[str, Any], source: str) -> dict[str, Any]:
     return {
         "run_id": run.run_id,
         "user_id": run.user_id,
@@ -342,6 +382,8 @@ def _snapshot(run: RunState, profile: StudentProfile, result: dict[str, Any]) ->
         "evidence": result["evidence"],
         "scores": result["scores"],
         "estimated_hours": result["estimated_hours"],
+        "source": source,
+        "objections": [],
         "risk_blocker": result.get("risk_blocker"),
         "duplicate_product": result.get("duplicate_product"),
         "n_sources": len({e["card_id"] for e in result["evidence"]}),
@@ -399,7 +441,7 @@ async def validate_workflow(eng: Engine, run: RunState) -> None:
         result["version"] = stored["version"]
 
     run.result = result
-    eng.store.save_snapshot(run.user_id, req["idea_id"], _snapshot(run, profile, result))
+    eng.store.save_snapshot(run.user_id, req["idea_id"], _snapshot(run, profile, result, "own"))
     eng.emit(run, "result", f"Verdict {result['verdict']}", payload={"verdict": result["verdict"]})
     eng.finish(run, RunStatus.COMPLETED)
 
@@ -407,7 +449,23 @@ async def validate_workflow(eng: Engine, run: RunState) -> None:
 async def discover_workflow(eng: Engine, run: RunState) -> None:
     req = run.request
     profile = StudentProfile.model_validate(req["profile"])
-    query = (req.get("niche_wish") or "").strip() or "devtools"
+    wish = (req.get("niche_wish") or "").strip()
+    railed = await eng.step(
+        run,
+        "intake",
+        "intake",
+        "input_rail",
+        lambda: rail_check(
+            eng, {"niche_wish": wish}, {"skills": profile.skills, "interests": profile.interests}
+        ),
+        inputs={"niche_wish": wish, "skills": profile.skills, "interests": profile.interests},
+    )
+    if railed["blocked"]:
+        raise InputBlocked("Input blocked by the injection guardrail: niche_wish")
+    profile = profile.model_copy(
+        update={"skills": railed["lists"]["skills"], "interests": railed["lists"]["interests"]}
+    )
+    query = railed["texts"]["niche_wish"] or "devtools"
 
     async def niches_fn() -> StepResult:
         niches, ms1 = await clients.request_json("GET", f"{eng.cfg.kb_url}/niches", timeout=15.0)
@@ -588,15 +646,21 @@ async def discover_workflow(eng: Engine, run: RunState) -> None:
     for cand in candidates:
         local_id = cand["idea_id"]
         iid = f"{run.run_id}_{local_id}"  # globally unique idea id (agents number ideas gen_1..gen_n)
-        result = await validate_core(
-            eng,
-            run,
-            prefix=f"idea:{iid}:",
-            idea_id=iid,
-            title=cand["title"],
-            idea_text=cand["text"],
-            profile=profile,
-        )
+        try:
+            result = await validate_core(
+                eng,
+                run,
+                prefix=f"idea:{iid}:",
+                idea_id=iid,
+                title=cand["title"],
+                idea_text=cand["text"],
+                profile=profile,
+            )
+        except InputBlocked as exc:  # a generated idea carrying injected text is dropped, not the run
+            ideation["debate_log"].append(
+                {"round": 0, "idea_id": local_id, "status": "dropped_by_input_rail", "reason": str(exc)}
+            )
+            continue
         stored = await eng.step(
             run,
             f"idea:{iid}:persist",
@@ -610,7 +674,7 @@ async def discover_workflow(eng: Engine, run: RunState) -> None:
         )
         if stored.get("version"):
             result["version"] = stored["version"]
-        eng.store.save_snapshot(run.user_id, iid, _snapshot(run, profile, result))
+        eng.store.save_snapshot(run.user_id, iid, _snapshot(run, profile, result, "generated"))
         ranked.append(
             {
                 "idea_id": iid,

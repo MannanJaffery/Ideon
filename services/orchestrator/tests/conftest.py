@@ -10,10 +10,12 @@ from typing import Any
 
 import httpx
 import pytest
-from ideon_schemas import DimensionName, DimensionScore, EvidenceItem, StudentProfile
+from ideon_schemas import ClaimCheckRequest, DimensionName, DimensionScore, EvidenceItem, StudentProfile
 
 from services.agents.src.contracts import Candidate
+from services.agents.src.critic import verify_claims
 from services.agents.src.debate import resolve_round
+from services.agents.src.rails import run_rail
 from services.orchestrator.src import clients
 from services.orchestrator.src.config import settings
 from services.orchestrator.src.engine import Engine
@@ -32,6 +34,13 @@ PROFILE: dict[str, Any] = {
     "interests": ["devtools"],
 }
 
+QUOTES = [
+    "Users complain that CI logs are noisy and slow to inspect for small teams.",
+    "Teams already have an existing alternative tool for flaky tests but it is slow and hard to configure.",
+    "Manual triage of failing builds is tedious and frustrating for student teams.",
+    "Flaky tests waste hours every week and nobody trusts the red builds.",
+]
+
 IDEA_TEXT = (
     "A web app dashboard for students in small dev teams that summarises noisy CI logs and flags "
     "flaky tests using a small classifier."
@@ -45,7 +54,7 @@ def make_evidence(
         {
             "evidence_id": f"card_{i}#c0",
             "card_id": f"card_{i}",
-            "quote": f"Users complain that CI logs are noisy and slow to inspect ({i}).",
+            "quote": QUOTES[i % len(QUOTES)],
             "source": platforms[i % len(platforms)],
             "url": f"https://example.com/{i}",
             "score": 0.9 - i * 0.05,
@@ -84,6 +93,7 @@ class World:
         self.evidence = make_evidence()
         self.scores = make_scores()
         self.persisted: list[dict[str, Any]] = []
+        self.versions: dict[str, int] = {}
         self.traces: list[dict[str, Any]] = []
         self.objections: list[dict[str, Any]] = []
         self.generated: dict[str, Any] = {
@@ -174,6 +184,14 @@ class World:
         if (service, path) == ("agents", "/skeptic"):
             call = {**self.agent_call("skeptic", 900, 250), "message": "Skeptic raised objections"}
             return httpx.Response(200, json={"objections": self.objections, "calls": [call]})
+        if (service, path) == ("agents", "/rail"):
+            return httpx.Response(200, json=run_rail(body["texts"], body["lists"]))
+        if (service, path) == ("agents", "/check"):
+            checked = verify_claims(
+                ClaimCheckRequest(claims=body["claims"]),
+                [EvidenceItem.model_validate(e) for e in body["evidence"]],
+            )
+            return httpx.Response(200, json=checked.model_dump(mode="json"))
         if (service, path) == ("agents", "/resolve"):
             result = resolve_round(
                 [Candidate.model_validate(c) for c in body["candidates"]],
@@ -200,7 +218,9 @@ class World:
             return httpx.Response(200, json=evaluate_verdict(inp, VerdictConfig()).model_dump(mode="json"))
         if (service, path) == ("gateway", "/internal/persist"):
             self.persisted.append(body)
-            return httpx.Response(200, json={"idea_id": body["result"]["idea_id"], "version": 1})
+            idea_id = body["result"]["idea_id"]
+            self.versions[idea_id] = self.versions.get(idea_id, 0) + 1
+            return httpx.Response(200, json={"idea_id": idea_id, "version": self.versions[idea_id]})
         if (service, path) == ("agentops", "/trace"):
             self.traces.append(body)
             return httpx.Response(200, json={"status": "recorded"})

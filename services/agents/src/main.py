@@ -17,11 +17,11 @@ from pydantic import BaseModel, Field
 
 from . import llm
 from .contracts import GapRequest, IdeateRequest, ResolveRequest, SkepticRequest
-from .critic import verify_claims
+from .critic import verify_claims_async
 from .debate import resolve_round, run_debate
 from .generators import run_gap_analyst, run_ideator, run_skeptic
 from .llm import UsageMeter
-from .rails import RAIL_STATS, check_input_rail
+from .rails import RAIL_STATS, check_input_rail, run_rail, sanitize_untrusted
 from .scoring import score_all
 
 SCORER_URL = os.getenv("SCORER_URL", "http://scorer:8005")
@@ -61,8 +61,20 @@ def ready() -> dict[str, str]:
 
 
 @app.post("/check", response_model=ClaimCheckResponse)
-def post_check(req: CheckWithPoolRequest) -> ClaimCheckResponse:
-    return verify_claims(ClaimCheckRequest(claims=req.claims), req.evidence)
+async def post_check(req: CheckWithPoolRequest) -> ClaimCheckResponse:
+    """M12 quote-level claim verification against the cited evidence (optional LLM judge)."""
+    return await verify_claims_async(ClaimCheckRequest(claims=req.claims), req.evidence)
+
+
+class RailRequest(BaseModel):
+    texts: dict[str, str] = Field(default_factory=dict)
+    lists: dict[str, list[str]] = Field(default_factory=dict)
+
+
+@app.post("/rail")
+def post_rail(req: RailRequest) -> dict[str, Any]:
+    """Input guardrail for user-authored text and profile lists (blocks injections, strips controls)."""
+    return run_rail(req.texts, req.lists)
 
 
 def _guard(text: str, label: str) -> None:
@@ -126,4 +138,6 @@ def metrics() -> Response:
 @app.post("/score-all")
 async def score_all_dimensions(req: ScoreAllRequest) -> dict[str, Any]:
     """M9: five scorer groups in parallel with features computed from evidence, niches and the profile."""
-    return await score_all(req.idea_text, req.profile, req.evidence, req.estimated_hours, req.niches)
+    _guard(req.idea_text, "idea_text")
+    evidence = [e.model_copy(update={"quote": sanitize_untrusted(e.quote)[0]}) for e in req.evidence]
+    return await score_all(req.idea_text, req.profile, evidence, req.estimated_hours, req.niches)

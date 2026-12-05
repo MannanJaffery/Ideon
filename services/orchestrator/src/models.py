@@ -38,6 +38,10 @@ class StepFailure(Exception):
     """A critical step failed after retries; the run is marked failed."""
 
 
+class InputBlocked(StepFailure):
+    """The input guardrail blocked user-authored text (prompt-injection attempt)."""
+
+
 class RunCancelled(Exception):
     """Raised inside a workflow when cancellation was requested."""
 

@@ -22,7 +22,7 @@ def discover_run(engine: Engine) -> RunState:
 def objection(idea_id: str, severity: str, evidence_id: str = "card_1#c0") -> dict[str, Any]:
     return {
         "idea_id": idea_id,
-        "objection": f"An incumbent already covers this ({severity}).",
+        "objection": f"Teams already have an existing alternative tool for flaky tests ({severity}).",
         "severity": severity,
         "dimension": "competition",
         "evidence_ids": [evidence_id],
@@ -57,7 +57,7 @@ async def test_accepted_fatal_objection_drops_idea_with_reason_in_debate_log(
     assert [i["idea_id"] for i in run.result["ideas"]] == ["run_d_gen_1"]
     dropped = [d for d in run.result["debate_log"] if d["status"] == "dropped_by_skeptic"]
     assert len(dropped) == 1 and dropped[0]["idea_id"] == "gen_2"
-    assert "incumbent" in dropped[0]["reason"] and dropped[0]["evidence_ids"] == ["card_1#c0"]
+    assert "alternative tool" in dropped[0]["reason"] and dropped[0]["evidence_ids"] == ["card_1#c0"]
     assert [p["result"]["idea_id"] for p in world.persisted] == [
         "run_d_gen_1"
     ]  # dropped idea never persisted

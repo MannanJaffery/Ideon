@@ -111,7 +111,12 @@ async def test_step_timeout_is_enforced_then_retried(
 async def test_restart_resumes_only_remaining_steps(tmp_path: Path, world: World, engine: Engine) -> None:
     run = new_validate_run(engine, run_id="run_resume")
     run.step_outputs = {
-        "intake": {"title": "CI log helper", "idea_text": run.request["idea_text"]},
+        "intake": {
+            "texts": {"title": "CI log helper", "idea_text": run.request["idea_text"]},
+            "lists": {"skills": ["python"], "interests": []},
+            "blocked": {},
+            "blocked_injections": 0,
+        },
         "evidence": {"evidence": make_evidence(), "n_sources": 4, "n_platforms": 2},
         "estimate": {"estimate": {"estimated_hours": 60.0, "low": 42.0, "high": 96.0, "method": "t"}},
     }

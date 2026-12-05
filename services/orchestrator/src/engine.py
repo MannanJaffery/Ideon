@@ -158,6 +158,9 @@ class Engine:
             agent=agent,
             kind=_TRACE_KIND.get(kind, TraceKind.DECISION),
             tool=event.get("tool"),
+            input=event.get("payload")
+            if len(json.dumps(event.get("payload") or {}, default=str)) < 1500
+            else "",
             output=str(event.get("message", ""))[:300],
             tokens_in=int(event.get("tokens_in") or 0),
             tokens_out=int(event.get("tokens_out") or 0),

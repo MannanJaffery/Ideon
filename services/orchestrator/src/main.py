@@ -2,19 +2,16 @@
 
 from __future__ import annotations
 
-import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
 
-import httpx
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from ideon_schemas import StudentProfile
 from pydantic import BaseModel, Field
 
-from . import clients
-from .config import settings
+from . import ideas
 from .runtime import get_engine
 from .state import RunState, RunStatus
 
@@ -26,6 +23,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="Ideon M3 Orchestrator", version="0.2.0", lifespan=lifespan)
+app.include_router(ideas.router)
 
 
 class DiscoverStartRequest(BaseModel):
@@ -48,19 +46,6 @@ class AnswerPayload(BaseModel):
 
 class ApprovePayload(BaseModel):
     approved: bool
-
-
-class ChallengePayload(BaseModel):
-    user_id: str
-    claim_text: str
-    dimension: str
-
-
-class WhatIfPayload(BaseModel):
-    user_id: str
-    change: str
-    dimension: str
-    delta: float
 
 
 def _run_or_404(run_id: str) -> RunState:
@@ -144,86 +129,3 @@ async def cancel_run(run_id: str) -> dict[str, Any]:
     run = await get_engine().cancel(run_id)
     assert run is not None
     return {"run_id": run_id, "status": run.status.value}
-
-
-def _snapshot_or_404(user_id: str, idea_id: str) -> dict[str, Any]:
-    snap = get_engine().store.load_snapshot(user_id, idea_id)
-    if snap is None:
-        raise HTTPException(status_code=404, detail="Idea snapshot not found")
-    return snap
-
-
-@app.post("/ideas/{idea_id}/challenge")
-async def challenge_idea(idea_id: str, payload: ChallengePayload) -> dict[str, Any]:
-    eng = get_engine()
-    snap = _snapshot_or_404(payload.user_id, idea_id)
-    async with clients.new_client(15.0) as client:
-        chk = await client.post(
-            f"{settings.agents_url}/check",
-            json={
-                "claims": [
-                    {
-                        "claim_id": f"chk_{uuid.uuid4().hex[:6]}",
-                        "text": payload.claim_text,
-                        "evidence_ids": [e["evidence_id"] for e in snap["evidence"][:1]],
-                        "dimension": payload.dimension,
-                    }
-                ],
-                "evidence": snap["evidence"],
-            },
-        )
-        supported = bool(chk.json()["results"][0]["supported"]) if chk.status_code == 200 else False
-        verdict_data = snap["verdict"]
-        if supported:
-            vrd = await client.post(
-                f"{settings.verdict_url}/verdict",
-                json={
-                    "idea_id": idea_id,
-                    "run_id": verdict_data["run_id"],
-                    "version": verdict_data["version"] + 1,
-                    "profile": snap["profile"],
-                    "scores": verdict_data["scores"],
-                    "n_sources": snap["n_sources"],
-                    "n_platforms": snap["n_platforms"],
-                    "estimated_hours": snap["estimated_hours"],
-                    "accepted_objections": [payload.dimension],
-                },
-            )
-            if vrd.status_code == 200:
-                snap["verdict"] = vrd.json()
-                eng.store.save_snapshot(payload.user_id, idea_id, snap)
-    return {"supported": supported, "verdict": snap["verdict"]}
-
-
-@app.post("/ideas/{idea_id}/whatif")
-async def apply_whatif(idea_id: str, payload: WhatIfPayload) -> dict[str, Any]:
-    eng = get_engine()
-    snap = _snapshot_or_404(payload.user_id, idea_id)
-    verdict_data = snap["verdict"]
-    updated_scores = []
-    for s in verdict_data["scores"]:
-        sc = dict(s)
-        if sc["dimension"] == payload.dimension:
-            sc["score"] = min(5.0, round(sc["score"] + payload.delta, 2))
-        updated_scores.append(sc)
-    try:
-        async with clients.new_client(15.0) as client:
-            vrd = await client.post(
-                f"{settings.verdict_url}/verdict",
-                json={
-                    "idea_id": idea_id,
-                    "run_id": verdict_data["run_id"],
-                    "version": verdict_data["version"] + 1,
-                    "profile": snap["profile"],
-                    "scores": updated_scores,
-                    "n_sources": snap["n_sources"],
-                    "n_platforms": snap["n_platforms"],
-                    "estimated_hours": snap["estimated_hours"],
-                },
-            )
-            vrd.raise_for_status()
-    except httpx.HTTPError as exc:
-        raise HTTPException(status_code=502, detail=f"Verdict service error: {exc}") from exc
-    snap["verdict"] = vrd.json()
-    eng.store.save_snapshot(payload.user_id, idea_id, snap)
-    return {"verdict": snap["verdict"]}
