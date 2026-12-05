@@ -99,7 +99,7 @@ function HealthTab() {
           </Badge>
         )}
         <span className="text-xs text-muted-foreground">
-          {q.dataUpdatedAt ? `Updated ${timeAgo(new Date(q.dataUpdatedAt).toISOString())}` : ""} · refreshes every {REFRESH_MS / 1000}s
+          {q.dataUpdatedAt ? `Updated ${timeAgo(new Date(q.dataUpdatedAt).toISOString())} · ` : ""}Refreshes every {REFRESH_MS / 1000}s
         </span>
         <Button variant="outline" size="sm" className="ml-auto" onClick={() => q.refetch()} loading={q.isFetching}>
           {!q.isFetching && <RefreshCw />} Refresh
@@ -268,7 +268,7 @@ function KbTab() {
                         <BarChart data={sources} layout="vertical" margin={{ left: 8, right: 16 }}>
                           <CartesianGrid horizontal={false} stroke="#e2e8f0" />
                           <XAxis type="number" tick={{ fontSize: 11, fill: "#475569" }} />
-                          <YAxis type="category" dataKey="name" width={88} tick={{ fontSize: 12, fill: "#334155" }} />
+                          <YAxis type="category" dataKey="name" width={88} interval={0} tick={{ fontSize: 12, fill: "#334155" }} />
                           <RTooltip cursor={{ fill: "#f1f5f9" }} contentStyle={{ borderRadius: 8, fontSize: 12 }} />
                           <Bar dataKey="count" fill="#4f46e5" radius={[0, 4, 4, 0]} />
                         </BarChart>
@@ -353,12 +353,12 @@ function AgentOpsTab() {
                 {latency.length === 0 ? (
                   <p className="text-sm text-muted-foreground">No agent latency recorded yet.</p>
                 ) : (
-                  <div role="img" aria-label={`Average latency per agent: ${latency.map((x) => `${x.agent} ${x.ms}ms`).join(", ")}`} className="h-64">
+                  <div role="img" aria-label={`Average latency per agent: ${latency.map((x) => `${x.agent} ${x.ms}ms`).join(", ")}`} className="h-64" style={{ height: Math.max(256, latency.length * 30 + 40) }}>
                     <ResponsiveContainer width="100%" height="100%">
                       <BarChart data={latency} layout="vertical" margin={{ left: 8, right: 16 }}>
                         <CartesianGrid horizontal={false} stroke="#e2e8f0" />
                         <XAxis type="number" tick={{ fontSize: 11, fill: "#475569" }} unit="ms" />
-                        <YAxis type="category" dataKey="agent" width={96} tick={{ fontSize: 12, fill: "#334155" }} />
+                        <YAxis type="category" dataKey="agent" width={110} interval={0} tick={{ fontSize: 12, fill: "#334155" }} />
                         <RTooltip cursor={{ fill: "#f1f5f9" }} formatter={(v) => `${v}ms`} contentStyle={{ borderRadius: 8, fontSize: 12 }} />
                         <Bar dataKey="ms" fill="#0d9488" radius={[0, 4, 4, 0]} />
                       </BarChart>
@@ -464,7 +464,7 @@ function TraceRow({ r }: { r: TraceRecord }) {
         <td className="px-2 py-2">
           {r.cache_hit && <Badge variant="success">cache</Badge>}
           {r.error && <Badge variant="danger">error</Badge>}
-          {!!r.retries && <Badge variant="warning">{r.retries} retries</Badge>}
+          {!!r.retries && <Badge variant="warning">{r.retries} {r.retries === 1 ? "retry" : "retries"}</Badge>}
         </td>
       </tr>
       {open && (

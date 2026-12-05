@@ -32,7 +32,7 @@ export function AppProviders({ children, client }: { children: React.ReactNode; 
       <QueryClientProvider client={qc}>
         <TooltipProvider>
           <AuthProvider>{children}</AuthProvider>
-          <Toaster position="top-right" richColors closeButton toastOptions={{ className: "font-sans" }} />
+          <Toaster position="bottom-right" richColors closeButton toastOptions={{ className: "font-sans" }} />
         </TooltipProvider>
       </QueryClientProvider>
     </ErrorBoundary>
