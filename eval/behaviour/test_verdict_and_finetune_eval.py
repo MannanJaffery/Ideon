@@ -130,6 +130,19 @@ def test_metrics_are_computed_from_predictions(tmp_path: Path) -> None:
     assert res["failure_example"]["idea_id"] == "idea_2" and res["failure_example"]["abs_error"] == 2.0
 
 
+def test_backend_errors_are_a_failed_run_with_the_cause_not_a_zero_score(tmp_path: Path) -> None:
+    """Regression: a Colab run reported 'measured' with 0% valid JSON because every call raised silently."""
+    data = _write_test_set(tmp_path, [_row(i, 3.0) for i in range(1, 6)])
+
+    def broken(messages: list[dict[str, str]]) -> str:
+        raise RuntimeError("CUDA out of memory")
+
+    res = ev.evaluate({"base": _backend("base", broken)}, data)
+    base = res["models"]["base"]
+    assert base["status"] == "failed" and "mae" not in base and "CUDA out of memory" in base["first_error"]
+    assert res["status"] == "partial"  # never reported as a clean measurement
+
+
 def test_draft_labels_are_flagged_when_allowed(tmp_path: Path) -> None:
     data = _write_test_set(tmp_path, [_row(1, 3.0, checked=False)])
     res = ev.evaluate({"hosted": _backend("h", lambda m: "{}")}, data, allow_draft=True)
@@ -148,6 +161,9 @@ def test_default_backends_unavailable_without_weights_or_key(
 
 def test_committed_comparison_file_is_not_fabricated() -> None:
     saved = json.loads(ev.RESULTS.read_text(encoding="utf-8"))
-    assert saved["status"] in {"not_measured", "measured", "partial"}
+    assert saved["status"] in {"not_measured", "measured", "partial", "failed"}
+    for model in saved.get("models", {}).values():  # a failed or unmeasured model never carries metrics
+        if model.get("status") in {"failed", "not_measured"}:
+            assert "mae" not in model and "valid_json_rate" not in model
     if saved["status"] == "not_measured":
         assert saved["models"] == {} and "mae" not in json.dumps(saved)
