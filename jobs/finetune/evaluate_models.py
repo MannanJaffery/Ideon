@@ -243,9 +243,11 @@ def transformers_backend(label: str, model_path: str, adapter: str | None = None
     try:
         device = "cuda" if torch.cuda.is_available() else "cpu"
         tok = AutoTokenizer.from_pretrained(model_path)
-        model = AutoModelForCausalLM.from_pretrained(
-            model_path, torch_dtype=torch.float16 if device == "cuda" else torch.float32
-        ).to(device)
+        dtype = torch.float16 if device == "cuda" else torch.float32
+        try:  # transformers >= 4.56 / 5.x call it `dtype`; older releases only know `torch_dtype`
+            model = AutoModelForCausalLM.from_pretrained(model_path, dtype=dtype).to(device)
+        except TypeError:
+            model = AutoModelForCausalLM.from_pretrained(model_path, torch_dtype=dtype).to(device)
         if adapter:
             from peft import PeftModel
 

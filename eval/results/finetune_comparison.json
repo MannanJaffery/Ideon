@@ -1,8 +1,20 @@
 {
   "status": "not_measured",
-  "reason": "test set unusable: no_human_checked_rows",
-  "generated_at": "2026-12-05T17:56:56.997512+00:00",
-  "how_to_measure": "Run notebooks/evaluate_models.ipynb on Colab (T4) after checking labels.",
-  "models": {},
-  "label_quality": "no_human_checked_rows"
+  "reason": "The first Colab evaluation was invalid: every generation call raised and the old harness counted that as 0% valid JSON. The harness is fixed; re-run notebooks/colab_eval_only.ipynb with the trained adapter.",
+  "generated_at": "2026-12-05T19:31:11.144874+00:00",
+  "training": {
+    "status": "trained",
+    "base_model": "Qwen/Qwen2.5-1.5B-Instruct",
+    "train_rows_used": 124,
+    "epochs": 3,
+    "lora_r": 16,
+    "learning_rate": 0.0002,
+    "train_seconds": 141.5,
+    "final_train_loss": 0.6534,
+    "first_logged_loss": 0.9823,
+    "gpu": "Tesla T4",
+    "labels": "groq_draft_NOT_human_checked",
+    "record": "jobs/finetune/train_run.json"
+  },
+  "models": {}
 }
