@@ -155,6 +155,7 @@ async def challenge_idea(idea_id: str, payload: ChallengePayload) -> dict[str, A
         timeout=15.0,
     )
     snap["objections"] = objections
+    await get_engine().stamp_versions(new_verdict)
     new_verdict = await save_new_version(
         payload.user_id, idea_id, snap, new_verdict, f"Challenge removed claim on {payload.dimension}"
     )
@@ -272,6 +273,7 @@ async def apply_whatif(idea_id: str, payload: WhatIfPayload) -> dict[str, Any]:
         ),
         timeout=15.0,
     )
+    await eng.stamp_versions(new_verdict)
     snap.update({"scores": scores, "idea_text": new_text, "estimated_hours": hours, "estimate": estimate})
     new_verdict = await save_new_version(payload.user_id, idea_id, snap, new_verdict, f"What-if: {change}")
     await eng.drain()

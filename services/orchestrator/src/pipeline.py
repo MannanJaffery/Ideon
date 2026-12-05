@@ -261,6 +261,7 @@ async def verdict_step(eng: Engine, payload: dict[str, Any]) -> StepResult:
         "POST", f"{eng.cfg.verdict_url}/verdict", json=payload, timeout=15.0
     )
     sens = data.get("sensitivity", {})
+    await eng.stamp_versions(data)
     return StepResult(
         {"verdict": data},
         [
@@ -270,6 +271,7 @@ async def verdict_step(eng: Engine, payload: dict[str, Any]) -> StepResult:
                 f"Verdict {data['verdict']} (score {data['score']:.1f}, {data['stability']})",
                 tool="verdict.evaluate",
                 latency_ms=ms,
+                payload={"verdict": data["verdict"], "score": data["score"], "stability": data["stability"]},
             ),
             Call(
                 "decision",

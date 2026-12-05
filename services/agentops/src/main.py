@@ -1,28 +1,76 @@
-"""M13 AgenticOps: trace collector, drift reports, evaluation summary, and /metrics."""
+"""M13 AgenticOps: trace collector, budget tracker, prompt/rubric registry, drift reports and /metrics."""
 
 from __future__ import annotations
 
 import os
-from collections import defaultdict
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
+import httpx
 from fastapi import FastAPI, HTTPException, Response
 from ideon_schemas import TraceRecord
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
-TRACE_DIR = Path(os.getenv("TRACE_DIR", "traces"))
-app = FastAPI(title="Ideon M13 AgenticOps", version="0.1.0")
+from . import analytics, drift
+from .registry import build_registry
+from .store import TraceStore
 
-_traces: dict[str, list[TraceRecord]] = defaultdict(list)
-_drift_reports: list[dict[str, Any]] = []
+
+class AgentOpsState:
+    def __init__(self, trace_dir: Path | str | None = None) -> None:
+        self.store = TraceStore(trace_dir)
+        self.drift_reports: list[dict[str, Any]] = drift.load_reports(self.store.dir)
+        self.budgets: dict[str, dict[str, float]] = {}
+
+    @property
+    def latest_drift(self) -> dict[str, Any] | None:
+        return self.drift_reports[-1] if self.drift_reports else None
+
+
+state = AgentOpsState()
+
+
+def reset_state(trace_dir: Path | str | None = None) -> AgentOpsState:
+    global state
+    state = AgentOpsState(trace_dir)
+    return state
+
+
+def kb_url() -> str:
+    return os.getenv("KB_URL", "http://kb:8003")
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    state.store.load_from_disk()
+    yield
+
+
+app = FastAPI(title="Ideon M13 AgenticOps", version="0.2.0", lifespan=lifespan)
 
 
 class DriftInput(BaseModel):
-    total_cards: int
-    stale_cards: int
-    niches_covered: int
-    verdict_counts: dict[str, int]
+    total_cards: int = Field(..., ge=0)
+    stale_cards: int = Field(..., ge=0)
+    niches_covered: int = Field(..., ge=0)
+    verdict_counts: dict[str, int] = Field(default_factory=dict)
+
+
+class IngestComplete(BaseModel):
+    """Webhook body sent by an ingestion run (all fields optional; KB /stats is the source of truth)."""
+
+    run_id: str | None = None
+    source: str | None = None
+    added: int | None = None
+
+
+class BudgetLimits(BaseModel):
+    cost_usd: float = Field(..., ge=0)
+    tokens: float = Field(..., ge=0)
+    pages: float = Field(default=0, ge=0)
+    steps: float = Field(..., ge=0)
 
 
 @app.get("/health")
@@ -35,79 +83,125 @@ def ready() -> dict[str, str]:
     return {"status": "ready"}
 
 
+# ---------------------------------------------------------------------------------------- traces
 @app.post("/trace")
 def write_trace(record: TraceRecord) -> dict[str, str]:
-    _traces[record.run_id].append(record)
-    TRACE_DIR.mkdir(parents=True, exist_ok=True)
-    trace_file = TRACE_DIR / f"{record.run_id}.jsonl"
-    with trace_file.open("a", encoding="utf-8") as f:
-        f.write(record.model_dump_json() + "\n")
+    state.store.add(record)
     return {"status": "recorded", "run_id": record.run_id}
 
 
 @app.get("/runs/{run_id}/trace", response_model=list[TraceRecord])
 def read_trace(run_id: str) -> list[TraceRecord]:
-    if run_id in _traces:
-        return _traces[run_id]
-    trace_file = TRACE_DIR / f"{run_id}.jsonl"
-    if not trace_file.exists():
+    records = state.store.get(run_id)
+    if records is None:
         raise HTTPException(status_code=404, detail="Trace not found")
-    return [
-        TraceRecord.model_validate_json(line)
-        for line in trace_file.read_text(encoding="utf-8").splitlines()
-        if line.strip()
-    ]
+    return records
 
 
+# ---------------------------------------------------------------------------------------- budgets
+@app.post("/budget/{run_id}")
+def register_budget(run_id: str, limits: BudgetLimits) -> dict[str, Any]:
+    state.budgets[run_id] = limits.model_dump()
+    return {"run_id": run_id, "limits": state.budgets[run_id]}
+
+
+@app.get("/budget/{run_id}")
+def get_budget(run_id: str) -> dict[str, Any]:
+    records = state.store.get(run_id)
+    if records is None and run_id not in state.budgets:
+        raise HTTPException(status_code=404, detail="Run not found")
+    return {"run_id": run_id, **analytics.run_budget(records or [], state.budgets.get(run_id))}
+
+
+@app.get("/budget")
+def budget_summary() -> dict[str, Any]:
+    runs = {
+        run_id: analytics.run_budget(state.store.get(run_id) or [], state.budgets.get(run_id))
+        for run_id in set(state.store.run_ids()) | set(state.budgets)
+    }
+    exceeded = [r for r, b in runs.items() if b["status"] == "exceeded"]
+    return {
+        "runs": len(runs),
+        "total_cost_usd": round(sum(b["spent"]["cost_usd"] for b in runs.values()), 6),
+        "exceeded": exceeded,
+        "approvals": sum(b["approvals"] for b in runs.values()),
+    }
+
+
+# ---------------------------------------------------------------------------------------- registry
+@app.get("/registry")
+def registry() -> dict[str, Any]:
+    """Name, version and sha256 of every prompt and rubric plus a bundle hash (cache/versions key)."""
+    return build_registry()
+
+
+# ---------------------------------------------------------------------------------------- drift
 @app.post("/drift")
 def compute_drift(inp: DriftInput) -> dict[str, Any]:
+    """Manual drift report from numbers supplied by the caller."""
     freshness = round(1.0 - (inp.stale_cards / max(1, inp.total_cards)), 3)
-    total_verdicts = max(1, sum(inp.verdict_counts.values()))
-    distribution = {k: round(v / total_verdicts, 3) for k, v in inp.verdict_counts.items()}
-    report = {
-        "total_cards": inp.total_cards,
-        "freshness_ratio": freshness,
-        "niches_covered": inp.niches_covered,
-        "verdict_distribution": distribution,
-        "alert": freshness < 0.7 or inp.niches_covered < 3,
-    }
-    _drift_reports.append(report)
+    report = drift.build_report(
+        trigger="manual",
+        total_cards=inp.total_cards,
+        niches_covered=inp.niches_covered,
+        freshness_ratio=freshness,
+        verdict_counts_total=inp.verdict_counts or analytics.verdict_counts(state.store.all_records()),
+        previous=state.latest_drift,
+    )
+    state.drift_reports.append(report)
+    drift.persist_report(state.store.dir, report)
     return report
+
+
+@app.post("/ingest-complete")
+async def ingest_complete(body: IngestComplete | None = None) -> dict[str, Any]:
+    """Ingestion webhook: snapshot KB freshness/coverage and compare with the previous report."""
+    try:
+        kb = await drift.snapshot_kb(kb_url())
+    except (httpx.HTTPError, ValueError) as exc:
+        raise HTTPException(status_code=502, detail=f"KB stats unavailable: {exc}") from exc
+    report = drift.build_report(
+        trigger="ingest-complete",
+        total_cards=kb["total_cards"],
+        niches_covered=kb["niches_covered"],
+        freshness_ratio=kb["freshness_ratio"],
+        verdict_counts_total=analytics.verdict_counts(state.store.all_records()),
+        previous=state.latest_drift,
+        extra={
+            "last_ingest_at": kb["last_ingest_at"],
+            "ingest_run_id": body.run_id if body else None,
+            "source": body.source if body else None,
+        },
+    )
+    state.drift_reports.append(report)
+    drift.persist_report(state.store.dir, report)
+    return report
+
+
+@app.get("/drift")
+def drift_history(limit: int = 20) -> list[dict[str, Any]]:
+    return state.drift_reports[-max(1, min(limit, 200)) :]
+
+
+# ---------------------------------------------------------------------------------------- dashboard
+def build_dashboard() -> dict[str, Any]:
+    return analytics.dashboard(state.store.all_records(), len(state.store.run_ids()), state.latest_drift)
 
 
 @app.get("/dashboard")
 def get_dashboard() -> dict[str, Any]:
-    all_records = [r for recs in _traces.values() for r in recs]
-    total_runs = len(_traces)
-    total_cost = round(sum(r.cost_usd for r in all_records), 6)
-    avg_latency = round(sum(r.latency_ms for r in all_records) / max(1, len(all_records)), 1)
-    cache_hits = sum(1 for r in all_records if r.cache_hit)
-    errors = sum(1 for r in all_records if r.error)
-
-    by_agent: dict[str, list[int]] = defaultdict(list)
-    for r in all_records:
-        by_agent[r.agent].append(r.latency_ms)
-
-    return {
-        "total_runs": total_runs,
-        "total_steps": len(all_records),
-        "cost_per_verdict_usd": round(total_cost / max(1, total_runs), 6),
-        "avg_latency_ms": avg_latency,
-        "cache_hit_rate": round(cache_hits / max(1, len(all_records)), 3),
-        "errors": errors,
-        "agent_avg_latency_ms": {a: round(sum(vals) / len(vals), 1) for a, vals in by_agent.items()},
-        "latest_drift": _drift_reports[-1] if _drift_reports else None,
-    }
+    return build_dashboard()
 
 
 @app.get("/metrics")
 def metrics() -> Response:
-    dash = get_dashboard()
-    lines = [
-        f"ideon_agentops_runs_total {dash['total_runs']}",
-        f"ideon_agentops_cost_per_verdict_usd {dash['cost_per_verdict_usd']}",
-        f"ideon_agentops_avg_latency_ms {dash['avg_latency_ms']}",
-        f"ideon_agentops_cache_hit_rate {dash['cache_hit_rate']}",
-        f"ideon_agentops_errors_total {dash['errors']}",
-    ]
-    return Response(content="\n".join(lines) + "\n", media_type="text/plain; version=0.0.4")
+    exceeded = sum(
+        1
+        for run_id in set(state.store.run_ids()) | set(state.budgets)
+        if analytics.run_budget(state.store.get(run_id) or [], state.budgets.get(run_id))["status"]
+        == "exceeded"
+    )
+    return Response(
+        content=analytics.prometheus(build_dashboard(), exceeded),
+        media_type="text/plain; version=0.0.4",
+    )

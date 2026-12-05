@@ -11,6 +11,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
+from .. import metrics
 from ..cache import cache
 from ..config import settings
 from ..db import ApprovalRow, IdeaRow, get_db
@@ -136,6 +137,7 @@ async def start_validate(
     cache_key = await verdict_cache_key(user_id, req.idea_text, profile.profile_version)
     cached, hit = cache.get_json(cache_key)
     if hit and cached is not None:
+        metrics.inc("validate_cache_hits_total")
         return {
             "run_id": cached.get("run_id", "cached"),
             "status": "completed",
@@ -143,6 +145,7 @@ async def start_validate(
             "result": cached,
         }
 
+    metrics.inc("validate_cache_misses_total")
     run_id = f"run_{uuid.uuid4().hex[:10]}"
     idea_id = req.idea_id or f"idea_{uuid.uuid4().hex[:8]}"
     RunRepository(db).register(run_id, user_id, "validate", idea_id)

@@ -7,6 +7,7 @@ from typing import Any
 from ideon_schemas import VerdictResult
 from sqlalchemy.orm import Session
 
+from .. import metrics
 from ..cache import cache
 from ..repositories.idea_repo import IdeaRepository
 from ..repositories.user_repo import UserRepository
@@ -45,6 +46,7 @@ def persist_result(
         verdict=verdict,
         change=change,
     )
+    metrics.inc("persisted_verdicts_total")
     return {**result, "version": version}
 
 

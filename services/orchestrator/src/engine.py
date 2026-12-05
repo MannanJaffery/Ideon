@@ -6,6 +6,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from typing import Any
 
@@ -43,12 +44,14 @@ class Engine:
         self.tasks: dict[str, asyncio.Task[None]] = {}
         self._subscribers: dict[str, list[asyncio.Queue[dict[str, Any]]]] = {}
         self._background: set[asyncio.Task[Any]] = set()
+        self._bundle: tuple[float, str] | None = None
 
     # ----- registry & persistence ----------------------------------------------------------------
     def new_run(self, run_id: str, workflow: str, user_id: str, request: dict[str, Any]) -> RunState:
         run = RunState(run_id=run_id, workflow=workflow, user_id=user_id, request=request)
         run.limits = self.cfg.limits()
         run.budget_usd = run.limits["cost_usd"]
+        self._spawn(self._post_agentops(f"/budget/{run_id}", run.limits))
         self.runs[run_id] = run
         self.save(run)
         return run
@@ -135,6 +138,31 @@ class Engine:
         if self._background:
             await asyncio.gather(*list(self._background), return_exceptions=True)
 
+    async def _post_agentops(self, path: str, payload: dict[str, Any]) -> None:
+        try:
+            async with clients.new_client(2.0) as client:
+                await client.post(f"{self.cfg.agentops_url}{path}", json=payload)
+        except Exception:
+            logger.debug("agentops post %s failed", path)
+
+    async def prompt_bundle(self) -> str:
+        """Hash of the prompt bundle from the AgentOps registry (cached 60s); recorded in versions.prompts."""
+        now = time.monotonic()
+        if self._bundle is not None and now - self._bundle[0] < 60.0:
+            return self._bundle[1]
+        value = "unversioned"
+        try:
+            data, _ = await clients.request_json("GET", f"{self.cfg.agentops_url}/registry", timeout=2.0)
+            value = str(data["bundle"]["prompts"])
+        except Exception:
+            logger.debug("prompt registry unavailable")
+        self._bundle = (now, value)
+        return value
+
+    async def stamp_versions(self, verdict: dict[str, Any]) -> dict[str, Any]:
+        verdict["versions"] = {**verdict.get("versions", {}), "prompts": await self.prompt_bundle()}
+        return verdict
+
     async def _send_trace(self, record: TraceRecord) -> None:
         try:
             async with clients.new_client(2.0) as client:
@@ -151,13 +179,14 @@ class Engine:
         agent: str,
         retries: int = 0,
         error: str | None = None,
+        tool: str | None = None,
     ) -> None:
         record = TraceRecord(
             run_id=run.run_id,
             step_id=int(event["seq"]),
             agent=agent,
             kind=_TRACE_KIND.get(kind, TraceKind.DECISION),
-            tool=event.get("tool"),
+            tool=tool or event.get("tool"),
             input=event.get("payload")
             if len(json.dumps(event.get("payload") or {}, default=str)) < 1500
             else "",
@@ -332,7 +361,10 @@ class Engine:
             self.set_status(run, RunStatus.WAITING_CLARIFICATION)
         except WaitApproval as pause:
             run.pending_approval = pause.pending
-            self.emit(run, "approval", pause.pending["reason"], payload=pause.pending)
+            event = self.emit(
+                run, "approval", pause.pending["reason"], payload=pause.pending, agent="approval_gate"
+            )
+            self.trace(run, event, "decision", agent="approval_gate", tool="approval.requested")
             self.set_status(run, RunStatus.WAITING_APPROVAL)
         except asyncio.CancelledError:
             if run.cancel_requested:
@@ -366,14 +398,26 @@ class Engine:
             raise InvalidTransition(run.status, RunStatus.RUNNING)
         pending = run.pending_approval
         if not approved:
-            self.emit(run, "decision", f"Approval declined for {pending['action']}; ending run")
+            event = self.emit(
+                run,
+                "decision",
+                f"Approval declined for {pending['action']}; ending run",
+                agent="approval_gate",
+            )
+            self.trace(run, event, "decision", agent="approval_gate", tool="approval.declined")
             self.finish(run, RunStatus.DECLINED)
             return run
         step = str(pending["step"])
         est = budget.ESTIMATES.get(step.split(":")[-1], budget.Estimate())
         run.approved_steps.append(step)
         budget.extend_limits(run, est, self.cfg)
-        self.emit(run, "decision", f"Approved {pending['action']}; budget raised to ${run.budget_usd:.4f}")
+        event = self.emit(
+            run,
+            "decision",
+            f"Approved {pending['action']}; budget raised to ${run.budget_usd:.4f}",
+            agent="approval_gate",
+        )
+        self.trace(run, event, "decision", agent="approval_gate", tool="approval.approved")
         self.set_status(run, RunStatus.RUNNING)
         self.launch(run)
         return run

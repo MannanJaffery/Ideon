@@ -10,6 +10,7 @@ import jwt
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 
+from . import metrics
 from .config import settings
 from .db import init_db
 from .ratelimit import RateLimiter
@@ -56,10 +57,12 @@ async def rate_limit_middleware(request: Request, call_next: Any) -> Response:
         or request.url.path.startswith("/internal")
     ):
         return await call_next(request)  # type: ignore[no-any-return]
+    metrics.inc("requests_total")
     key, limit = _rate_limit_key(request)
     limiter: RateLimiter = request.app.state.rate_limiter
     allowed, retry_after = limiter.check(key, limit)
     if not allowed:
+        metrics.inc("rate_limited_total")
         return Response(
             content='{"detail":"Rate limit exceeded"}',
             status_code=429,
