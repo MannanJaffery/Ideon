@@ -8,7 +8,7 @@ describe("app shell", () => {
   it("redirects anonymous visitors to /signin", async () => {
     mockFetch({});
     renderApp("/discover", { token: null });
-    expect(await screen.findByRole("heading", { name: /sign in/i })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /welcome back/i })).toBeInTheDocument();
   });
 
   it("validates a persisted token with /auth/me and renders the shell", async () => {
@@ -26,7 +26,7 @@ describe("app shell", () => {
   it("clears an invalid persisted token (401) and sends the user to /signin", async () => {
     mockFetch({ "GET /auth/me": httpError(401, "Invalid token") });
     renderApp("/history", { token: "stale" });
-    expect(await screen.findByRole("heading", { name: /sign in/i })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /welcome back/i })).toBeInTheDocument();
     await waitFor(() => expect(tokenStore.get()).toBeNull());
   });
 
@@ -48,7 +48,7 @@ describe("app shell", () => {
     });
     renderApp("/nope", { token: "t" });
     await userEvent.click(await screen.findByRole("button", { name: /sign out/i }));
-    expect(await screen.findByRole("heading", { name: /sign in/i })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /welcome back/i })).toBeInTheDocument();
     expect(tokenStore.get()).toBeNull();
   });
 });
