@@ -177,14 +177,6 @@ def test_weighted_score_helper_matches_the_formula() -> None:
     assert compute_weighted_score({}, weights) == 0.0
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Known M11 limitation: compute_what_would_make_go stops at the first GO step per dimension, so the "
-        "Section 5.4 stable proposal (competition 2.0 -> 3.0 = 73.5) is never offered; it proposes the "
-        "borderline +0.5 steps instead."
-    ),
-)
 def test_worked_example_what_would_make_go_offers_the_stable_competition_proposal() -> None:
     vals = {
         D.DEMAND_PAIN: 3.5,
