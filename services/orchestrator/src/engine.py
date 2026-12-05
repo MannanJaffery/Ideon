@@ -149,6 +149,17 @@ class Engine:
         """Hash of the prompt bundle from the AgentOps registry (cached 60s); recorded in versions.prompts."""
         now = time.monotonic()
         if self._bundle is not None and now - self._bundle[0] < 60.0:
+            recording = clients.current_recording()
+            if recording is not None:  # keep every run's recording self-contained for replay
+                recording.exchanges.append(
+                    {
+                        "method": "GET",
+                        "url": f"{self.cfg.agentops_url}/registry",
+                        "request": None,
+                        "response": {"bundle": {"prompts": self._bundle[1]}},
+                        "latency_ms": 0,
+                    }
+                )
             return self._bundle[1]
         value = "unversioned"
         try:
@@ -283,6 +294,9 @@ class Engine:
             if hit is not None:
                 run.step_outputs[name] = hit["output"]
                 run.step_keys[name] = key
+                recording = clients.current_recording()
+                if recording is not None:
+                    recording.cache_hits.append({"name": name, "key": key, "output": hit["output"]})
                 event = self.emit(
                     run,
                     "decision",
@@ -351,6 +365,8 @@ class Engine:
     async def execute(self, run: RunState) -> None:
         """Drive the run's workflow until it completes, fails, is cancelled or pauses."""
         workflow = self.workflows[run.workflow]
+        recording = clients.Recording.from_dict(self.store.load_recording(run.run_id))
+        token = clients.set_recording(recording)
         try:
             await workflow(self, run)
         except RunCancelled:
@@ -380,6 +396,11 @@ class Engine:
             logger.exception("run %s crashed", run.run_id)
             self.finish(run, RunStatus.FAILED, error=f"Internal error: {type(exc).__name__}: {exc}")
         finally:
+            clients.reset_recording(token)
+            try:
+                self.store.save_recording(run.run_id, recording.to_dict())
+            except Exception:
+                logger.exception("failed to persist recording for %s", run.run_id)
             self.tasks.pop(run.run_id, None)
             self.save(run)
 

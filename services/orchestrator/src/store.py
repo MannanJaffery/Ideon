@@ -32,7 +32,7 @@ class StateStore:
         self.redis_url = redis_url
         self._redis: redis.Redis | None = None
         self._redis_failed_at: float | None = None
-        for sub in ("runs", "snapshots", "stepcache"):
+        for sub in ("runs", "snapshots", "stepcache", "recordings"):
             (self.dir / sub).mkdir(parents=True, exist_ok=True)
 
     # ----- backend selection ---------------------------------------------------------------------
@@ -131,6 +131,13 @@ class StateStore:
             if data:
                 out.append(data)
         return out
+
+    # ----- recordings (exact downstream exchanges of a run, for replay) ------------------------------
+    def save_recording(self, run_id: str, recording: dict[str, Any]) -> None:
+        self._write_file("recordings", run_id, recording)
+
+    def load_recording(self, run_id: str) -> dict[str, Any] | None:
+        return self._read_file("recordings", run_id)
 
     # ----- snapshots (keyed by user + idea) -------------------------------------------------------
     @staticmethod

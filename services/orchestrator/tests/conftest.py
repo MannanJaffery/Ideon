@@ -59,6 +59,7 @@ def make_evidence(
             "quote": QUOTES[i % len(QUOTES)],
             "source": platforms[i % len(platforms)],
             "url": f"https://example.com/{i}",
+            "retrieved_at": "2026-01-01T00:00:00+00:00",
             "score": 0.9 - i * 0.05,
         }
         for i in range(n_cards)
