@@ -283,3 +283,21 @@ async def test_versions_verdicts_and_dimension_scores_land_in_the_gateway_histor
     assert session.query(VerdictRow).count() == 3
     assert session.query(DimensionScoreRow).count() == 18  # 6 dimensions x 3 versions
     session.close()
+
+
+async def test_evidence_driven_noop_explains_itself_and_concrete_change_refreshes_evidence(
+    engine: Engine, world: World
+) -> None:
+    idea_id = await validated(engine, world)
+    ScorerSpy(world, bump=0.0)
+    async with api() as client:
+        noop = (await client.post(f"/ideas/{idea_id}/whatif", json=body("demand_pain", 2.5))).json()
+    assert noop["achieved_delta"] == 0.0 and "added none" in noop["note"]
+
+    extra = dict(world.evidence[0], evidence_id="card_99#c0", card_id="card_99", quote="Fresh new quote")
+    world.evidence = [*world.evidence, extra]  # the KB now returns a card the first search missed
+    spy = ScorerSpy(world, bump=1.0)
+    async with api() as client:
+        data = (await client.post(f"/ideas/{idea_id}/whatif", json=body("demand_pain", 1.0))).json()
+    assert "card_99#c0" in {e["evidence_id"] for e in spy.requests[0]["evidence"]}
+    assert data["achieved_delta"] > 0 and data["note"] is None

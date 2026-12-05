@@ -6,12 +6,13 @@ import re
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
+from ideon_schemas import EvidenceItem
 from pydantic import BaseModel, Field
 
 from . import clients
 from .config import settings
 from .models import Call
-from .pipeline import agent_calls, evidence_fingerprint, usage_fields
+from .pipeline import agent_calls, evidence_counts, evidence_fingerprint, usage_fields
 from .retry import RetryableStatus, ServiceError
 from .runtime import get_engine
 from .state import RunState
@@ -205,6 +206,26 @@ async def challenge_idea(idea_id: str, payload: ChallengePayload) -> dict[str, A
     }
 
 
+EVIDENCE_DRIVEN = frozenset({"demand_pain", "competition", "differentiation"})
+
+
+async def refresh_evidence(evidence: list[dict[str, Any]], new_text: str) -> list[dict[str, Any]]:
+    """Retrieve evidence for the changed idea and merge it in (a concrete change can surface new cards)."""
+    try:
+        data, _ms = await clients.request_json(
+            "POST", f"{settings.kb_url}/search", json={"query": new_text[-1200:], "top_k": 8}, timeout=20.0
+        )
+    except Exception:  # noqa: BLE001 - enrichment only; the existing evidence still scores
+        return evidence
+    known = {e["evidence_id"] for e in evidence}
+    fresh = [
+        EvidenceItem.model_validate(i).model_dump(mode="json")
+        for i in data
+        if isinstance(i, dict) and i.get("evidence_id") not in known
+    ]
+    return [*evidence, *fresh][:16]
+
+
 CHANGE_SEP = chr(10) * 2 + "Change applied: "
 GROUP_OF = {
     "competition": ("competition", "differentiation"),
@@ -255,10 +276,14 @@ async def apply_whatif(idea_id: str, payload: WhatIfPayload) -> dict[str, Any]:
         for call in agent_calls(est_data, "/estimate", 0):
             eng.record_call(transient, "estimate", call)
 
+    evidence = snap["evidence"]
+    if payload.dimension in EVIDENCE_DRIVEN:
+        evidence = await refresh_evidence(evidence, new_text)
+
     scoring_inputs = {
         "context": new_text,
         "profile": profile,
-        "evidence": evidence_fingerprint(snap["evidence"]),
+        "evidence": evidence_fingerprint(evidence),
         "hours": hours,
         "dimensions": dims,
     }
@@ -273,7 +298,7 @@ async def apply_whatif(idea_id: str, payload: WhatIfPayload) -> dict[str, Any]:
             {
                 "idea_text": new_text,
                 "profile": profile,
-                "evidence": snap["evidence"],
+                "evidence": evidence,
                 "estimated_hours": hours,
                 "dimensions": dims,
             },
@@ -311,11 +336,30 @@ async def apply_whatif(idea_id: str, payload: WhatIfPayload) -> dict[str, Any]:
         timeout=15.0,
     )
     await eng.stamp_versions(new_verdict)
-    snap.update({"scores": scores, "idea_text": new_text, "estimated_hours": hours, "estimate": estimate})
+    n_sources, n_platforms = evidence_counts(evidence, new_text)
+    snap.update(
+        {
+            "scores": scores,
+            "idea_text": new_text,
+            "estimated_hours": hours,
+            "estimate": estimate,
+            "evidence": evidence,
+            "n_sources": max(n_sources, snap.get("n_sources", 0)),
+            "n_platforms": max(n_platforms, snap.get("n_platforms", 0)),
+        }
+    )
     new_verdict = await save_new_version(payload.user_id, idea_id, snap, new_verdict, f"What-if: {change}")
     await eng.drain()
     after = by_dim.get(payload.dimension, {}).get("score", before.get(payload.dimension, 0.0))
+    achieved = round(float(after) - float(before.get(payload.dimension, 0.0)), 2)
+    note = None
+    if achieved == 0 and payload.dimension in EVIDENCE_DRIVEN:
+        note = (
+            "The score did not move: this dimension is driven by evidence, and the change text added none. "
+            "Describe a concrete change (a narrower audience, a distinct feature) to retrieve new evidence."
+        )
     return {
+        "note": note,
         "verdict": new_verdict,
         "rescored": [
             {
