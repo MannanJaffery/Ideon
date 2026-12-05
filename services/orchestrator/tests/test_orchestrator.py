@@ -1,43 +1,51 @@
-"""Tests for M3 Orchestrator state machines and budget approval gate."""
+"""HTTP-level tests for the orchestrator API (ASGI transport, fake downstream services)."""
 
 from __future__ import annotations
 
-from fastapi.testclient import TestClient
+import httpx
 
+from services.orchestrator.src.engine import Engine
 from services.orchestrator.src.main import app
 
-client = TestClient(app)
+from .conftest import IDEA_TEXT, PROFILE, World
 
 
-def test_orchestrator_budget_approval_gate() -> None:
-    resp = client.post(
-        "/validate",
-        json={
-            "run_id": "run_budget_test",
-            "idea_id": "idea_b",
-            "title": "Deep Search Idea",
-            "idea_text": "Automated Kubernetes policy auditor",
-            "profile": {
-                "user_id": "u_1",
-                "skills": ["python"],
-                "hours_per_week": 10,
-                "weeks_available": 12,
-                "team_size": 1,
-                "goal": "portfolio",
-            },
-            "deep_search": True,
-        },
-    )
-    assert resp.status_code == 200
-    data = resp.json()
-    assert data["status"] == "waiting_approval"
-    assert data["pending_approval"]["action"] == "deep_search"
-
-    decline = client.post("/runs/run_budget_test/approve", json={"approved": False})
-    assert decline.status_code == 200
-    assert decline.json()["status"] == "declined"
+def api() -> httpx.AsyncClient:
+    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://orch")
 
 
-def test_orchestrator_health_and_ready() -> None:
-    assert client.get("/health").status_code == 200
-    assert client.get("/ready").status_code == 200
+async def test_health_and_ready(engine: Engine) -> None:
+    async with api() as client:
+        assert (await client.get("/health")).status_code == 200
+        ready = await client.get("/ready")
+        assert ready.status_code == 200 and ready.json()["state_backend"] == "file"
+
+
+async def test_validate_endpoint_and_run_view(engine: Engine, world: World) -> None:
+    body = {
+        "run_id": "run_api",
+        "idea_id": "idea_api",
+        "title": "CI log helper",
+        "idea_text": IDEA_TEXT,
+        "profile": PROFILE,
+    }
+    async with api() as client:
+        resp = await client.post("/validate", json=body)
+        assert resp.status_code == 200 and resp.json()["status"] == "completed"
+        run = (await client.get("/runs/run_api")).json()
+        assert run["workflow"] == "validate" and run["status"] == "completed"
+        assert run["result"]["idea_id"] == "idea_api" and "step_outputs" not in run
+        assert (await client.get("/runs/unknown")).status_code == 404
+        events = await client.get("/runs/run_api/events")
+        assert events.status_code == 200 and '"type": "done"' in events.text
+
+
+async def test_answer_and_approve_conflict_when_not_waiting(engine: Engine, world: World) -> None:
+    body = {"run_id": "run_c", "idea_id": "i", "title": "T", "idea_text": IDEA_TEXT, "profile": PROFILE}
+    async with api() as client:
+        await client.post("/validate", json=body)
+        assert (await client.post("/runs/run_c/answer", json={"answer": "x"})).status_code == 409
+        assert (await client.post("/runs/run_c/approve", json={"approved": True})).status_code == 409
+        cancelled = await client.post("/runs/run_c/cancel")
+        assert cancelled.status_code == 200 and cancelled.json()["status"] == "completed"
+        assert (await client.post("/runs/none/cancel")).status_code == 404

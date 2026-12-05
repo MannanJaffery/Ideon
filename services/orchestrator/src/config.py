@@ -1,0 +1,65 @@
+"""Orchestrator (M3) configuration. Read from the environment; mutable so tests can override."""
+
+from __future__ import annotations
+
+import json
+import os
+import tempfile
+from dataclasses import dataclass, field
+
+
+def _env(name: str, default: str) -> str:
+    return os.getenv(name, default)
+
+
+def _float(name: str, default: float) -> float:
+    return float(_env(name, str(default)))
+
+
+def _int(name: str, default: int) -> int:
+    return int(_env(name, str(default)))
+
+
+def _timeouts() -> dict[str, float]:
+    """Per-step wall-clock timeouts in seconds (STEP_TIMEOUTS_JSON overrides individual entries)."""
+    base = {
+        "intake": 10.0,
+        "niche_analysis": 20.0,
+        "evidence": 30.0,
+        "scouting": 60.0,
+        "estimate": 30.0,
+        "scorers": 90.0,
+        "verdict": 20.0,
+        "persist": 15.0,
+        "ideation": 180.0,
+    }
+    base.update({k: float(v) for k, v in json.loads(_env("STEP_TIMEOUTS_JSON", "{}")).items()})
+    return base
+
+
+@dataclass
+class OrchestratorSettings:
+    kb_url: str = field(default_factory=lambda: _env("KB_URL", "http://localhost:8003"))
+    tool_layer_url: str = field(default_factory=lambda: _env("TOOL_LAYER_URL", "http://localhost:8002"))
+    agents_url: str = field(default_factory=lambda: _env("AGENTS_URL", "http://localhost:8004"))
+    verdict_url: str = field(default_factory=lambda: _env("VERDICT_URL", "http://localhost:8006"))
+    agentops_url: str = field(default_factory=lambda: _env("AGENTOPS_URL", "http://localhost:8007"))
+    scouts_url: str = field(default_factory=lambda: _env("SCOUTS_URL", "http://localhost:8008"))
+    gateway_url: str = field(default_factory=lambda: _env("GATEWAY_URL", "http://localhost:8000"))
+    internal_token: str = field(default_factory=lambda: _env("INTERNAL_TOKEN", "dev-internal-token"))
+    redis_url: str = field(default_factory=lambda: _env("REDIS_URL", "redis://localhost:6379/0"))
+    state_dir: str = field(
+        default_factory=lambda: _env("STATE_DIR", os.path.join(tempfile.gettempdir(), "ideon_state"))
+    )
+    step_timeouts: dict[str, float] = field(default_factory=_timeouts)
+    default_step_timeout: float = field(default_factory=lambda: _float("STEP_TIMEOUT_DEFAULT", 60.0))
+    retry_attempts: int = field(default_factory=lambda: _int("RETRY_ATTEMPTS", 3))
+    retry_base_delay: float = field(default_factory=lambda: _float("RETRY_BASE_DELAY", 0.4))
+    retry_factor: float = field(default_factory=lambda: _float("RETRY_FACTOR", 2.0))
+
+    def timeout_for(self, step: str) -> float:
+        key = step.split(":")[-1]
+        return self.step_timeouts.get(key, self.default_step_timeout)
+
+
+settings = OrchestratorSettings()

@@ -1,0 +1,277 @@
+"""Run engine: state transitions, durable state, step execution with timeouts/retries, cancellation."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections.abc import Awaitable, Callable, Mapping
+from typing import Any
+
+from ideon_schemas import TraceKind, TraceRecord
+
+from . import clients
+from .config import OrchestratorSettings, settings
+from .models import Call, RunCancelled, StepFailure, StepResult
+from .retry import ServiceError, retry_async
+from .state import TERMINAL_STATUSES, InvalidTransition, RunState, RunStatus
+from .store import StateStore
+
+logger = logging.getLogger("ideon.orchestrator")
+
+Workflow = Callable[["Engine", RunState], Awaitable[None]]
+
+_TRACE_KIND = {
+    "tool_call": TraceKind.TOOL_CALL,
+    "llm_call": TraceKind.LLM_CALL,
+    "decision": TraceKind.DECISION,
+}
+
+
+class Engine:
+    def __init__(
+        self,
+        store: StateStore,
+        cfg: OrchestratorSettings | None = None,
+        workflows: Mapping[str, Workflow] | None = None,
+    ) -> None:
+        self.store = store
+        self.cfg = cfg or settings
+        self.workflows: Mapping[str, Workflow] = workflows or {}
+        self.runs: dict[str, RunState] = {}
+        self.tasks: dict[str, asyncio.Task[None]] = {}
+        self._background: set[asyncio.Task[Any]] = set()
+
+    # ----- registry & persistence ----------------------------------------------------------------
+    def new_run(self, run_id: str, workflow: str, user_id: str, request: dict[str, Any]) -> RunState:
+        run = RunState(run_id=run_id, workflow=workflow, user_id=user_id, request=request)
+        self.runs[run_id] = run
+        self.save(run)
+        return run
+
+    def get(self, run_id: str) -> RunState | None:
+        run = self.runs.get(run_id)
+        if run is None:
+            data = self.store.load_run(run_id)
+            if data is None:
+                return None
+            run = RunState.from_dict(data)
+            self.runs[run_id] = run
+        return run
+
+    def save(self, run: RunState) -> None:
+        try:
+            self.store.save_run(run.to_dict())
+        except Exception:
+            logger.exception("failed to persist run %s", run.run_id)
+
+    # ----- events & traces -----------------------------------------------------------------------
+    def emit(self, run: RunState, type_: str, message: str, **fields: Any) -> dict[str, Any]:
+        return run.add_event(type_, message, **fields)
+
+    def _spawn(self, coro: Awaitable[Any]) -> None:
+        task = asyncio.ensure_future(coro)
+        self._background.add(task)
+        task.add_done_callback(self._background.discard)
+
+    async def drain(self) -> None:
+        """Wait for in-flight background work (trace delivery); used by tests and graceful shutdown."""
+        if self._background:
+            await asyncio.gather(*list(self._background), return_exceptions=True)
+
+    async def _send_trace(self, record: TraceRecord) -> None:
+        try:
+            async with clients.new_client(2.0) as client:
+                await client.post(f"{self.cfg.agentops_url}/trace", json=record.model_dump(mode="json"))
+        except Exception:
+            logger.debug("trace delivery failed for %s", record.run_id)
+
+    def trace(
+        self,
+        run: RunState,
+        event: dict[str, Any],
+        kind: str,
+        *,
+        agent: str,
+        retries: int = 0,
+        error: str | None = None,
+    ) -> None:
+        record = TraceRecord(
+            run_id=run.run_id,
+            step_id=int(event["seq"]),
+            agent=agent,
+            kind=_TRACE_KIND.get(kind, TraceKind.DECISION),
+            tool=event.get("tool"),
+            output=str(event.get("message", ""))[:300],
+            tokens_in=int(event.get("tokens_in") or 0),
+            tokens_out=int(event.get("tokens_out") or 0),
+            cost_usd=float(event.get("cost_usd") or 0.0),
+            latency_ms=int(event.get("latency_ms") or 0),
+            retries=retries,
+            model=event.get("model"),
+            cache_hit=bool(event.get("cache_hit")),
+            error=error,
+        )
+        self._spawn(self._send_trace(record))
+
+    def cost_for(self, call: Call) -> float:
+        return 0.0
+
+    def record_call(
+        self, run: RunState, stage: str, call: Call, retries: int = 0, error: str | None = None
+    ) -> dict[str, Any]:
+        cost = self.cost_for(call)
+        run.cost_usd = round(run.cost_usd + cost, 6)
+        run.tokens_in += call.tokens_in
+        run.tokens_out += call.tokens_out
+        run.pages += call.pages
+        event = self.emit(
+            run,
+            call.kind,
+            call.message,
+            stage=call.stage or stage,
+            agent=call.agent,
+            tool=call.tool,
+            model=call.model,
+            tokens_in=call.tokens_in or None,
+            tokens_out=call.tokens_out or None,
+            latency_ms=call.latency_ms,
+            cost_usd=round(cost, 6),
+            cache_hit=True if call.cache_hit else None,
+            payload=call.payload,
+        )
+        self.trace(run, event, call.kind, agent=call.agent, retries=retries, error=error)
+        return event
+
+    # ----- state transitions ---------------------------------------------------------------------
+    def set_status(self, run: RunState, target: RunStatus) -> None:
+        run.transition(target)
+        self.save(run)
+
+    def finish(self, run: RunState, status: RunStatus, *, error: str | None = None) -> None:
+        """Move a run to a terminal status, emit the closing ``done`` event and persist."""
+        if run.is_terminal:
+            return
+        if error:
+            run.error = error
+            self.emit(run, "error", error)
+        run.transition(status)
+        self.emit(run, "done", f"Run {status.value}", payload={"status": status.value})
+        self.save(run)
+
+    def check_cancel(self, run: RunState) -> None:
+        if run.cancel_requested:
+            raise RunCancelled()
+
+    # ----- step execution ------------------------------------------------------------------------
+    async def step(
+        self,
+        run: RunState,
+        name: str,
+        stage: str,
+        agent: str,
+        fn: Callable[[], Awaitable[StepResult]],
+        *,
+        on_fail: str = "fail",
+        default: dict[str, Any] | None = None,
+        timeout: float | None = None,
+    ) -> dict[str, Any]:
+        """Run one named step: skip if already done, apply timeout + retries, record calls, persist output."""
+        if name in run.step_outputs:
+            return run.step_outputs[name]  # type: ignore[no-any-return]
+        self.check_cancel(run)
+        self.emit(run, "stage", f"Starting {stage}", stage=stage, agent=agent)
+        limit = timeout if timeout is not None else self.cfg.timeout_for(name)
+
+        async def attempt() -> StepResult:
+            return await asyncio.wait_for(fn(), timeout=limit)
+
+        async def on_retry(n: int, exc: BaseException, delay: float) -> None:
+            msg = f"{agent}: attempt {n} failed ({type(exc).__name__}: {exc}); retrying in {delay:.1f}s"
+            event = self.emit(run, "tool_call", msg, stage=stage, agent=agent, latency_ms=0)
+            self.trace(run, event, "tool_call", agent=agent, retries=n, error=str(exc)[:200])
+
+        try:
+            result, retries = await retry_async(
+                attempt,
+                attempts=self.cfg.retry_attempts,
+                base_delay=self.cfg.retry_base_delay,
+                factor=self.cfg.retry_factor,
+                on_retry=on_retry,
+            )
+        except ServiceError as exc:
+            event = self.emit(run, "error", f"{agent} failed: {exc}", stage=stage, agent=agent)
+            self.trace(run, event, "decision", agent=agent, retries=exc.attempts - 1, error=str(exc)[:200])
+            if on_fail == "continue":
+                run.step_outputs[name] = {**(default or {}), "error": str(exc)}
+                run.steps_executed += 1
+                self.save(run)
+                return run.step_outputs[name]  # type: ignore[no-any-return]
+            raise StepFailure(f"Step '{name}' failed: {exc}") from exc
+
+        for call in result.calls:
+            self.record_call(run, stage, call, retries=retries)
+        run.step_outputs[name] = result.output
+        run.steps_executed += 1
+        self.save(run)
+        return result.output
+
+    # ----- execution -----------------------------------------------------------------------------
+    async def execute(self, run: RunState) -> None:
+        """Drive the run's workflow until it completes, fails, is cancelled or pauses."""
+        workflow = self.workflows[run.workflow]
+        try:
+            await workflow(self, run)
+        except RunCancelled:
+            self._finish_cancelled(run)
+        except asyncio.CancelledError:
+            if run.cancel_requested:
+                self._finish_cancelled(run)
+            else:
+                self.finish(run, RunStatus.FAILED, error="Run interrupted")
+                raise
+        except StepFailure as exc:
+            self.finish(run, RunStatus.FAILED, error=str(exc))
+        except InvalidTransition as exc:
+            logger.warning("invalid transition in %s: %s", run.run_id, exc)
+        except Exception as exc:
+            logger.exception("run %s crashed", run.run_id)
+            self.finish(run, RunStatus.FAILED, error=f"Internal error: {type(exc).__name__}: {exc}")
+        finally:
+            self.tasks.pop(run.run_id, None)
+            self.save(run)
+
+    def _finish_cancelled(self, run: RunState) -> None:
+        if not run.is_terminal:
+            self.finish(run, RunStatus.CANCELLED)
+
+    def launch(self, run: RunState) -> asyncio.Task[None]:
+        task = asyncio.ensure_future(self.execute(run))
+        self.tasks[run.run_id] = task
+        return task
+
+    async def cancel(self, run_id: str) -> RunState | None:
+        run = self.get(run_id)
+        if run is None or run.is_terminal:
+            return run
+        run.cancel_requested = True
+        task = self.tasks.get(run_id)
+        if task is not None and not task.done() and run.status == RunStatus.RUNNING:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        self._finish_cancelled(run)
+        self.save(run)
+        return run
+
+    async def recover(self) -> int:
+        """After a restart, resume runs that were mid-flight (completed steps are skipped)."""
+        resumed = 0
+        for data in self.store.list_runs():
+            if data.get("status") != RunStatus.RUNNING.value:
+                continue
+            run = self.get(data["run_id"])
+            if run is None or run.status in TERMINAL_STATUSES:
+                continue
+            self.emit(run, "decision", "Orchestrator restarted; resuming from last completed step")
+            self.launch(run)
+            resumed += 1
+        return resumed

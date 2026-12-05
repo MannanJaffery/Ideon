@@ -1,0 +1,449 @@
+"""Validate and Discover workflows built from engine steps (each step is resumable and persisted)."""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from ideon_schemas import EvidenceItem, StudentProfile
+
+from . import clients
+from .engine import Engine
+from .estimation import heuristic_estimate
+from .models import Call, StepResult
+from .state import RunState, RunStatus
+
+
+def _model_of(scores: list[dict[str, Any]]) -> str | None:
+    models = sorted({str(s.get("model")) for s in scores if s.get("model")})
+    return ", ".join(models) if models else None
+
+
+def _clean_text(text: str) -> str:
+    return re.sub(r"\s+", " ", text).strip()
+
+
+# --------------------------------------------------------------------------------------------------
+# Step implementations
+# --------------------------------------------------------------------------------------------------
+async def intake_step(title: str, idea_text: str) -> StepResult:
+    cleaned = _clean_text(idea_text)
+    return StepResult(
+        {"title": _clean_text(title), "idea_text": cleaned},
+        [Call("decision", "intake", f"Accepted idea ({len(cleaned.split())} words)")],
+    )
+
+
+async def evidence_step(eng: Engine, query: str) -> StepResult:
+    data, ms = await clients.request_json(
+        "POST", f"{eng.cfg.kb_url}/search", json={"query": query, "top_k": 8}, timeout=20.0
+    )
+    evidence = [EvidenceItem.model_validate(item).model_dump(mode="json") for item in data]
+    n_sources = len({e["card_id"] for e in evidence})
+    n_platforms = len({e["source"] for e in evidence})
+    return StepResult(
+        {"evidence": evidence, "n_sources": n_sources, "n_platforms": n_platforms},
+        [
+            Call(
+                "tool_call",
+                "kb_retriever",
+                f"Retrieved {len(evidence)} evidence items ({n_sources} sources, {n_platforms} platforms)",
+                tool="kb.search",
+                latency_ms=ms,
+            )
+        ],
+    )
+
+
+async def estimate_step(idea_text: str) -> StepResult:
+    est = heuristic_estimate(idea_text)
+    return StepResult(
+        {"estimate": est},
+        [
+            Call(
+                "decision",
+                "estimator",
+                f"Estimated {est['estimated_hours']:.0f}h "
+                f"({est['low']:.0f}-{est['high']:.0f}h, {est['method']})",
+                payload={"method": est["method"], "components": est["components"]},
+            )
+        ],
+    )
+
+
+async def scorers_step(
+    eng: Engine, idea_text: str, profile: dict[str, Any], evidence: list[dict[str, Any]], hours: float
+) -> StepResult:
+    data, ms = await clients.request_json(
+        "POST",
+        f"{eng.cfg.agents_url}/score-all",
+        json={"idea_text": idea_text, "profile": profile, "evidence": evidence, "estimated_hours": hours},
+        timeout=60.0,
+    )
+    scores: list[dict[str, Any]] = data["scores"] if isinstance(data, dict) else data
+    usage = data.get("usage", {}) if isinstance(data, dict) else {}
+    abstained = sum(1 for s in scores if s.get("abstained"))
+    return StepResult(
+        {"scores": scores},
+        [
+            Call(
+                "llm_call",
+                "validation_scorers",
+                f"Scored {len(scores)} dimensions ({abstained} abstained)",
+                tool="agents.score_all",
+                model=_model_of(scores),
+                tokens_in=int(usage.get("tokens_in", 0)),
+                tokens_out=int(usage.get("tokens_out", 0)),
+                latency_ms=ms,
+            )
+        ],
+    )
+
+
+async def verdict_step(eng: Engine, payload: dict[str, Any]) -> StepResult:
+    data, ms = await clients.request_json(
+        "POST", f"{eng.cfg.verdict_url}/verdict", json=payload, timeout=15.0
+    )
+    sens = data.get("sensitivity", {})
+    return StepResult(
+        {"verdict": data},
+        [
+            Call(
+                "decision",
+                "verdict_engine",
+                f"Verdict {data['verdict']} (score {data['score']:.1f}, {data['stability']})",
+                tool="verdict.evaluate",
+                latency_ms=ms,
+            ),
+            Call(
+                "decision",
+                "verdict_engine",
+                f"Sensitivity: {sens.get('flipped', 0)}/{sens.get('runs', 0)} perturbations flipped",
+                stage="stability",
+                payload={"sensitivity": sens},
+            ),
+        ],
+    )
+
+
+async def persist_step(
+    eng: Engine, run: RunState, title: str, idea_text: str, source: str, result: dict[str, Any], cache: bool
+) -> StepResult:
+    data, ms = await clients.request_json(
+        "POST",
+        f"{eng.cfg.gateway_url}/internal/persist",
+        json={
+            "user_id": run.user_id,
+            "title": title,
+            "idea_text": idea_text,
+            "source": source,
+            "result": result,
+            "cache": cache,
+        },
+        timeout=10.0,
+    )
+    return StepResult(
+        {"idea_id": data["idea_id"], "version": data["version"]},
+        [
+            Call(
+                "tool_call",
+                "history",
+                f"Saved {data['idea_id']} v{data['version']} to history",
+                tool="gateway.persist",
+                latency_ms=ms,
+            )
+        ],
+    )
+
+
+# --------------------------------------------------------------------------------------------------
+# Shared validation core (used by Validate and by every Discover idea)
+# --------------------------------------------------------------------------------------------------
+async def validate_core(
+    eng: Engine,
+    run: RunState,
+    *,
+    prefix: str,
+    idea_id: str,
+    title: str,
+    idea_text: str,
+    profile: StudentProfile,
+) -> dict[str, Any]:
+    p = profile.model_dump(mode="json")
+    intake = await eng.step(run, f"{prefix}intake", "intake", "intake", lambda: intake_step(title, idea_text))
+    text = intake["idea_text"]
+
+    ev = await eng.step(
+        run,
+        f"{prefix}evidence",
+        "evidence",
+        "kb_retriever",
+        lambda: evidence_step(eng, text),
+        on_fail="continue",
+        default={"evidence": [], "n_sources": 0, "n_platforms": 0},
+    )
+    evidence = ev["evidence"]
+
+    est = (await eng.step(run, f"{prefix}estimate", "estimate", "estimator", lambda: estimate_step(text)))[
+        "estimate"
+    ]
+    hours = float(est["estimated_hours"])
+
+    scored = await eng.step(
+        run,
+        f"{prefix}scorers",
+        "scorers",
+        "validation_scorers",
+        lambda: scorers_step(eng, text, p, evidence, hours),
+    )
+
+    verdict_payload = {
+        "idea_id": idea_id,
+        "run_id": run.run_id,
+        "version": 1,
+        "profile": p,
+        "scores": scored["scores"],
+        "n_sources": ev["n_sources"],
+        "n_platforms": ev["n_platforms"],
+        "estimated_hours": hours,
+    }
+    verdict = (
+        await eng.step(
+            run, f"{prefix}verdict", "verdict", "verdict_engine", lambda: verdict_step(eng, verdict_payload)
+        )
+    )["verdict"]
+
+    return {
+        **verdict,
+        "title": intake["title"],
+        "idea_text": text,
+        "evidence": evidence,
+        "estimated_hours": hours,
+        "estimate": est,
+    }
+
+
+def _snapshot(run: RunState, profile: StudentProfile, result: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "run_id": run.run_id,
+        "user_id": run.user_id,
+        "profile": profile.model_dump(mode="json"),
+        "title": result["title"],
+        "idea_text": result["idea_text"],
+        "evidence": result["evidence"],
+        "scores": result["scores"],
+        "estimated_hours": result["estimated_hours"],
+        "risk_blocker": result.get("risk_blocker"),
+        "duplicate_product": result.get("duplicate_product"),
+        "n_sources": len({e["card_id"] for e in result["evidence"]}),
+        "n_platforms": len({e["source"] for e in result["evidence"]}),
+        "verdict": {k: v for k, v in result.items() if k in _VERDICT_KEYS},
+    }
+
+
+_VERDICT_KEYS = {
+    "idea_id",
+    "version",
+    "run_id",
+    "verdict",
+    "stability",
+    "score",
+    "confidence",
+    "gates",
+    "weights",
+    "thresholds",
+    "scores",
+    "weakest_dimension",
+    "what_would_make_go",
+    "sensitivity",
+    "versions",
+    "reason",
+}
+
+
+# --------------------------------------------------------------------------------------------------
+# Workflows
+# --------------------------------------------------------------------------------------------------
+async def validate_workflow(eng: Engine, run: RunState) -> None:
+    req = run.request
+    profile = StudentProfile.model_validate(req["profile"])
+    result = await validate_core(
+        eng,
+        run,
+        prefix="",
+        idea_id=req["idea_id"],
+        title=req["title"],
+        idea_text=req["idea_text"],
+        profile=profile,
+    )
+    stored = await eng.step(
+        run,
+        "persist",
+        "persist",
+        "history",
+        lambda: persist_step(eng, run, result["title"], result["idea_text"], "own", result, True),
+        on_fail="continue",
+        default={},
+    )
+    if stored.get("version"):
+        result["version"] = stored["version"]
+
+    run.result = result
+    eng.store.save_snapshot(run.user_id, req["idea_id"], _snapshot(run, profile, result))
+    eng.emit(run, "result", f"Verdict {result['verdict']}", payload={"verdict": result["verdict"]})
+    eng.finish(run, RunStatus.COMPLETED)
+
+
+async def discover_workflow(eng: Engine, run: RunState) -> None:
+    req = run.request
+    profile = StudentProfile.model_validate(req["profile"])
+    query = (req.get("niche_wish") or "").strip() or "devtools"
+
+    async def niches_fn() -> StepResult:
+        niches, ms1 = await clients.request_json("GET", f"{eng.cfg.kb_url}/niches", timeout=15.0)
+        evidence, ms2 = await clients.request_json(
+            "POST", f"{eng.cfg.kb_url}/search", json={"query": query, "top_k": 8}, timeout=15.0
+        )
+        return StepResult(
+            {"niches": niches, "evidence": evidence},
+            [
+                Call(
+                    "tool_call",
+                    "niche_analyst",
+                    f"Loaded {len(niches)} niches and {len(evidence)} evidence items for '{query}'",
+                    tool="kb.niches+search",
+                    latency_ms=ms1 + ms2,
+                )
+            ],
+        )
+
+    base = await eng.step(
+        run,
+        "niche_analysis",
+        "niche_analysis",
+        "niche_analyst",
+        niches_fn,
+        on_fail="continue",
+        default={"niches": [], "evidence": []},
+    )
+    niches: list[dict[str, Any]] = base["niches"]
+    evidence: list[dict[str, Any]] = base["evidence"]
+
+    if len(evidence) < 3:
+
+        async def scout_fn() -> StepResult:
+            _, ms = await clients.request_json(
+                "POST",
+                f"{eng.cfg.scouts_url}/scout",
+                json={
+                    "sources": ["github", "reddit", "hackernews"],
+                    "query": query,
+                    "limit": 8,
+                    "ingest": True,
+                },
+                timeout=50.0,
+            )
+            found, ms2 = await clients.request_json(
+                "POST", f"{eng.cfg.kb_url}/search", json={"query": query, "top_k": 8}, timeout=15.0
+            )
+            return StepResult(
+                {"evidence": found},
+                [
+                    Call(
+                        "tool_call",
+                        "scout",
+                        f"On-demand scouting added evidence ({len(found)} items now)",
+                        tool="scouts.scout",
+                        latency_ms=ms + ms2,
+                        pages=24,
+                    )
+                ],
+            )
+
+        scouted = await eng.step(
+            run,
+            "scouting",
+            "scouting",
+            "scout",
+            scout_fn,
+            on_fail="continue",
+            default={"evidence": evidence},
+        )
+        evidence = scouted["evidence"]
+
+    async def ideation_fn() -> StepResult:
+        data, ms = await clients.request_json(
+            "POST",
+            f"{eng.cfg.agents_url}/generate",
+            json={
+                "profile": profile.model_dump(mode="json"),
+                "niche_wish": query,
+                "niches": niches,
+                "evidence": evidence,
+            },
+            timeout=120.0,
+        )
+        usage = data.get("usage", {})
+        return StepResult(
+            {"ideas": data.get("ideas", []), "debate_log": data.get("debate_log", [])},
+            [
+                Call(
+                    "llm_call",
+                    "ideator_skeptic_debate",
+                    f"Debate produced {len(data.get('ideas', []))} surviving ideas",
+                    tool="agents.generate",
+                    tokens_in=int(usage.get("tokens_in", 0)),
+                    tokens_out=int(usage.get("tokens_out", 0)),
+                    latency_ms=ms,
+                )
+            ],
+        )
+
+    ideation = await eng.step(run, "ideation", "ideator", "ideator_skeptic_debate", ideation_fn)
+    candidates: list[dict[str, Any]] = ideation["ideas"]
+
+    ranked: list[dict[str, Any]] = []
+    for cand in candidates:
+        iid = cand["idea_id"]
+        result = await validate_core(
+            eng,
+            run,
+            prefix=f"idea:{iid}:",
+            idea_id=iid,
+            title=cand["title"],
+            idea_text=cand["text"],
+            profile=profile,
+        )
+        stored = await eng.step(
+            run,
+            f"idea:{iid}:persist",
+            "persist",
+            "history",
+            lambda r=result, c=cand: persist_step(  # type: ignore[misc]
+                eng, run, c["title"], c["text"], "generated", r, False
+            ),
+            on_fail="continue",
+            default={},
+        )
+        if stored.get("version"):
+            result["version"] = stored["version"]
+        eng.store.save_snapshot(run.user_id, iid, _snapshot(run, profile, result))
+        ranked.append(
+            {
+                "idea_id": iid,
+                "title": cand["title"],
+                "text": cand["text"],
+                "evidence_ids": cand.get("evidence_ids", []),
+                "estimated_hours": result["estimated_hours"],
+                "debate_log": [d for d in ideation["debate_log"] if d.get("idea_id") == iid],
+                "verdict": {k: v for k, v in result.items() if k in _VERDICT_KEYS},
+            }
+        )
+    ranked.sort(key=lambda item: float(item["verdict"]["score"]), reverse=True)
+
+    run.result = {"niches": niches[:3], "ideas": ranked}
+    eng.emit(run, "result", f"Discover ranked {len(ranked)} ideas", payload={"ideas": len(ranked)})
+    eng.finish(run, RunStatus.COMPLETED)
+
+
+WORKFLOWS = {"validate": validate_workflow, "discover": discover_workflow}
