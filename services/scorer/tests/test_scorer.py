@@ -265,3 +265,16 @@ async def test_groq_score_reasoning_model_quirks_and_rate_limit(monkeypatch: pyt
     assert sleeps == [2.0] and seen[0]["max_tokens"] >= 1500 and seen[0]["reasoning_effort"] == "low"
     assert "response_format" not in seen[-1]
     assert scorer._metrics["groq_tokens_in"] == 100 and scorer._metrics["groq_tokens_out"] == 40
+
+
+def test_baseline_reason_quotes_key_evidence_terms() -> None:
+    quote = "Debugging kubernetes egress NetworkPolicy rules is painful and hard to visualize."
+    resp = client.post(
+        "/score",
+        json=_req(
+            evidence=[_ev(1, quote)], idea_text="A kubernetes NetworkPolicy visualizer for egress rules"
+        ),
+    )
+    reason = resp.json()["reason"]
+    assert reason.startswith("Heuristic baseline:") and 'Evidence: "Debugging kubernetes egress' in reason
+    assert "networkpolicy" in reason and "kubernetes" in reason

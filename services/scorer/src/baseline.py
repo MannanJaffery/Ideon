@@ -262,10 +262,16 @@ def score_dimension(
     if dimension == "feasibility" and hours_ratio < 0:
         confidence -= 0.15
     confidence = round(min(0.75, max(0.2, confidence)), 2)
+    reason = f"Heuristic baseline: {why}; keyword overlap {mean_rel:.2f}."
+    top = next((v for i in evidence_ids for v in views if v.evidence_id == i), None)
+    if top is not None:  # quote the key evidence terms so the claim can be re-checked against its evidence
+        terms = sorted(keywords(idea_text) & keywords(top.quote)) or sorted(keywords(top.quote))
+        snippet = " ".join(top.quote.split())[:110]
+        reason += f' Evidence: "{snippet}" (key terms: {", ".join(terms[:5])})'
     return {
         "score": score,
         "confidence": confidence,
         "evidence_ids": evidence_ids,
-        "reason": f"Heuristic baseline: {why}; keyword overlap {mean_rel:.2f}.",
+        "reason": reason,
         "features": computed,
     }

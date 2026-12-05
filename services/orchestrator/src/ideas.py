@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
@@ -111,6 +112,19 @@ async def save_new_version(
     return verdict
 
 
+IDEA_TEXT_ID = "idea_text#c0"
+_EVIDENCE_MARK = re.compile(r"(?i)evidence:\s*")
+
+
+def claim_core(claim: str) -> str:
+    """A scorer reason is 'metrics. Evidence: "quote" (key terms: ...)': the checkable claim is the evidence
+    part, metric boilerplate (counts, ratios) can never appear in a quote."""
+    parts = _EVIDENCE_MARK.split(claim, maxsplit=1)
+    if len(parts) != 2 or not parts[1].strip():
+        return claim
+    return re.sub(r"\(key terms:\s*", "(", parts[1]).strip().strip('"')
+
+
 @router.post("/ideas/{idea_id}/challenge")
 async def challenge_idea(idea_id: str, payload: ChallengePayload) -> dict[str, Any]:
     """Critic re-checks a claim against the evidence its dimension cites: defended or removed.
@@ -124,6 +138,14 @@ async def challenge_idea(idea_id: str, payload: ChallengePayload) -> dict[str, A
     if score is None:
         raise HTTPException(status_code=422, detail=f"No {payload.dimension} score on this idea")
 
+    # The claim is re-checked against the evidence cited for its dimension plus the idea text itself.
+    idea_pool = {
+        "evidence_id": IDEA_TEXT_ID,
+        "card_id": "idea_text",
+        "quote": str(snap.get("idea_text", ""))[:1500] or "idea",
+        "source": "idea",
+        "url": "idea://text",
+    }
     checked = await call_service(
         "POST",
         f"{settings.agents_url}/check",
@@ -131,12 +153,12 @@ async def challenge_idea(idea_id: str, payload: ChallengePayload) -> dict[str, A
             "claims": [
                 {
                     "claim_id": "challenge_1",
-                    "text": payload.claim_text,
-                    "evidence_ids": score.get("evidence_ids", []),
+                    "text": claim_core(payload.claim_text),
+                    "evidence_ids": [*score.get("evidence_ids", []), IDEA_TEXT_ID],
                     "dimension": payload.dimension,
                 }
             ],
-            "evidence": snap["evidence"],
+            "evidence": [*snap["evidence"], idea_pool],
         },
     )
     result = checked["results"][0]
@@ -144,13 +166,16 @@ async def challenge_idea(idea_id: str, payload: ChallengePayload) -> dict[str, A
     if "injection guardrail" in reason:
         raise HTTPException(status_code=400, detail=reason)
 
-    supported = bool(result["supported"])
+    real_ids = [i for i in result["verified_evidence_ids"] if i != IDEA_TEXT_ID]
+    supported = bool(result["supported"]) and bool(real_ids)  # the idea text alone never proves a claim
+    if bool(result["supported"]) and not real_ids:
+        reason = "Only the idea text matches the claim; none of the cited evidence supports it."
     if supported:
         return {
             "outcome": "defended",
             "supported": True,
             "reason": reason,
-            "verified_evidence_ids": result["verified_evidence_ids"],
+            "verified_evidence_ids": real_ids,
             "verdict": verdict,
         }
 
