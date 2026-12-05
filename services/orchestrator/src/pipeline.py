@@ -120,20 +120,87 @@ async def evidence_step(eng: Engine, query: str) -> StepResult:
     )
 
 
-async def estimate_step(idea_text: str, scope_factor: float = 1.0) -> StepResult:
-    est = heuristic_estimate(idea_text, scope_factor)
+def agent_calls(data: dict[str, Any], path: str, latency_ms: int) -> list[Call]:
+    """Turn the ``calls`` an agent endpoint reports (tokens, latency, offline/fallback) into events."""
+    calls: list[Call] = []
+    for c in data.get("calls", []):
+        offline = bool(c.get("offline"))
+        calls.append(
+            Call(
+                "decision" if offline else "llm_call",
+                str(c["agent"]),
+                str(c.get("message") or c["agent"]),
+                tool=f"agents{path}",
+                model=str(c.get("model")),
+                tokens_in=int(c.get("tokens_in", 0)),
+                tokens_out=int(c.get("tokens_out", 0)),
+                latency_ms=int(c.get("latency_ms") or latency_ms),
+                fallback=bool(c.get("fallback")),
+                payload={"fallback_reason": c["error"]} if c.get("fallback") and c.get("error") else None,
+            )
+        )
+    return calls
+
+
+async def estimate_step(
+    eng: Engine, idea_text: str, profile: dict[str, Any], scope_factor: float = 1.0
+) -> StepResult:
+    """Build-hours estimate from the Estimator agent (LLM + rubric + sanity bounds, or marked heuristic)."""
+    data, ms = await clients.request_json(
+        "POST",
+        f"{eng.cfg.agents_url}/estimate",
+        json={"idea_text": idea_text, "profile": profile, "scope_factor": scope_factor},
+        timeout=40.0,
+    )
+    est = data["estimate"]
+    calls = agent_calls(data, "/estimate", ms)
+    for call in calls:
+        call.payload = {
+            **(call.payload or {}),
+            "method": est["method"],
+            "components": est.get("components", []),
+        }
+    return StepResult({"estimate": est}, calls)
+
+
+async def risk_step(eng: Engine, idea_text: str, evidence: list[dict[str, Any]]) -> StepResult:
+    """Risk blocker and duplicate product from KB evidence; these feed the M11 hard gates."""
+    data, ms = await clients.request_json(
+        "POST",
+        f"{eng.cfg.agents_url}/risk",
+        json={"idea_text": idea_text, "evidence": evidence},
+        timeout=15.0,
+    )
+    found = [x for x in (data.get("risk_blocker"), data.get("duplicate_product")) if x]
+    message = (
+        "Risk scan: " + "; ".join(str(x)[:100] for x in found)
+        if found
+        else "Risk scan: no blocker or duplicate"
+    )
     return StepResult(
-        {"estimate": est},
+        {
+            "risk_blocker": data.get("risk_blocker"),
+            "risk_evidence_ids": data.get("risk_evidence_ids", []),
+            "duplicate_product": data.get("duplicate_product"),
+            "duplicate_evidence_ids": data.get("duplicate_evidence_ids", []),
+        },
         [
             Call(
                 "decision",
-                "estimator",
-                f"Estimated {est['estimated_hours']:.0f}h "
-                f"({est['low']:.0f}-{est['high']:.0f}h, {est['method']})",
-                payload={"method": est["method"], "components": est["components"]},
+                "risk_scan",
+                message,
+                tool="agents.risk",
+                latency_ms=ms,
+                payload={"method": data.get("method")},
             )
         ],
     )
+
+
+def fallback_estimate(idea_text: str, scope_factor: float) -> dict[str, Any]:
+    """Used when the Estimator agent is unreachable: the orchestrator's own marked heuristic."""
+    est = heuristic_estimate(idea_text, scope_factor)
+    return {"estimate": {**est, "method": "heuristic-v1 (orchestrator fallback)"}}
 
 
 async def scorers_step(
@@ -308,12 +375,26 @@ async def validate_core(
             f"{prefix}estimate",
             "estimate",
             "estimator",
-            lambda: estimate_step(context, factor),
-            inputs={"context": context, "scope_factor": factor},
+            lambda: estimate_step(eng, context, p, factor),
+            on_fail="continue",
+            default=fallback_estimate(context, factor),
+            inputs={"context": context, "scope_factor": factor, "hours": avail},
             cacheable=True,
         )
     )["estimate"]
     hours = float(est["estimated_hours"])
+
+    risk = await eng.step(
+        run,
+        f"{prefix}risk",
+        "evidence",
+        "risk_scan",
+        lambda: risk_step(eng, text, evidence),
+        on_fail="continue",
+        default={"risk_blocker": None, "duplicate_product": None},
+        inputs={"text": text, "evidence": [e["evidence_id"] for e in evidence]},
+        cacheable=True,
+    )
 
     if clarify_enabled and clarify.SCOPE not in clarify.answered_ids(run.answers):
         question = clarify.scope_question(est, avail)
@@ -345,6 +426,8 @@ async def validate_core(
         "n_sources": ev["n_sources"],
         "n_platforms": ev["n_platforms"],
         "estimated_hours": hours,
+        "risk_blocker": risk.get("risk_blocker"),
+        "duplicate_product": risk.get("duplicate_product"),
     }
     verdict = (
         await eng.step(
@@ -369,6 +452,10 @@ async def validate_core(
         "evidence": evidence,
         "estimated_hours": hours,
         "estimate": est,
+        "risk_blocker": risk.get("risk_blocker"),
+        "risk_evidence_ids": risk.get("risk_evidence_ids", []),
+        "duplicate_product": risk.get("duplicate_product"),
+        "duplicate_evidence_ids": risk.get("duplicate_evidence_ids", []),
     }
 
 
@@ -544,24 +631,8 @@ async def discover_workflow(eng: Engine, run: RunState) -> None:
         data, ms = await clients.request_json(
             "POST", f"{eng.cfg.agents_url}{path}", json=payload, timeout=90.0
         )
-        for c in data.get("calls", []):
-            offline = bool(c.get("offline"))
-            eng.record_call(
-                run,
-                stage,
-                Call(
-                    "decision" if offline else "llm_call",
-                    str(c["agent"]),
-                    str(c.get("message") or c["agent"]),
-                    tool=f"agents{path}",
-                    model=str(c.get("model")),
-                    tokens_in=int(c.get("tokens_in", 0)),
-                    tokens_out=int(c.get("tokens_out", 0)),
-                    latency_ms=int(c.get("latency_ms") or ms),
-                    fallback=bool(c.get("fallback")),
-                    payload={"fallback_reason": c["error"]} if c.get("fallback") and c.get("error") else None,
-                ),
-            )
+        for call in agent_calls(data, path, ms):
+            eng.record_call(run, stage, call)
         return data  # type: ignore[no-any-return]
 
     async def ideation_fn() -> StepResult:

@@ -183,13 +183,13 @@ async def test_run_cost_tokens_and_latency_are_measured_not_hardcoded(engine: En
 async def test_cost_budget_pauses_for_approval_and_approve_resumes_remaining_steps_only(
     engine: Engine, world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(settings, "max_cost_usd", 0.0005)  # scorers are estimated at ~$0.0039
+    monkeypatch.setattr(settings, "max_cost_usd", 0.001)  # estimator ~$0.0007 fits, scorers ~$0.0039 do not
     run = new_validate_run(engine)
     await engine.execute(run)
 
     assert run.status == RunStatus.WAITING_APPROVAL and run.finished_at is None
     pending = run.pending_approval
-    assert pending is not None and pending["action"] == "scorers" and pending["estimated_cost_usd"] > 0.0005
+    assert pending is not None and pending["action"] == "scorers" and pending["estimated_cost_usd"] > 0.001
     assert "exceed" in pending["reason"]
     approval_events = [e for e in run.events if e["type"] == "approval"]
     assert len(approval_events) == 1 and approval_events[0]["payload"]["step"] == "scorers"

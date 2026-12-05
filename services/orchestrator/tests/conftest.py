@@ -15,7 +15,9 @@ from ideon_schemas import ClaimCheckRequest, DimensionName, DimensionScore, Evid
 from services.agents.src.contracts import Candidate
 from services.agents.src.critic import verify_claims
 from services.agents.src.debate import resolve_round
+from services.agents.src.estimator import heuristic_estimate
 from services.agents.src.rails import run_rail
+from services.agents.src.risk import scan as scan_risk
 from services.orchestrator.src import clients
 from services.orchestrator.src.config import settings
 from services.orchestrator.src.engine import Engine
@@ -184,6 +186,23 @@ class World:
         if (service, path) == ("agents", "/skeptic"):
             call = {**self.agent_call("skeptic", 900, 250), "message": "Skeptic raised objections"}
             return httpx.Response(200, json={"objections": self.objections, "calls": [call]})
+        if (service, path) == ("agents", "/estimate"):
+            estimate = heuristic_estimate(body["idea_text"], body.get("scope_factor", 1.0))
+            call = {
+                "agent": "estimator-offline",
+                "model": "heuristic-offline",
+                "tokens_in": 0,
+                "tokens_out": 0,
+                "latency_ms": 2,
+                "offline": True,
+                "fallback": True,
+                "error": "GROQ_API_KEY is not set",
+                "message": f"Heuristic estimate {estimate['estimated_hours']:.0f}h (no LLM)",
+            }
+            return httpx.Response(200, json={"estimate": estimate, "calls": [call]})
+        if (service, path) == ("agents", "/risk"):
+            found = scan_risk(body["idea_text"], [EvidenceItem.model_validate(e) for e in body["evidence"]])
+            return httpx.Response(200, json=found)
         if (service, path) == ("agents", "/rail"):
             return httpx.Response(200, json=run_rail(body["texts"], body["lists"]))
         if (service, path) == ("agents", "/check"):

@@ -22,7 +22,8 @@ async def test_validate_happy_path_events_result_and_persistence(engine: Engine,
 
     assert run.status == RunStatus.COMPLETED and run.finished_at
     stages = [e["stage"] for e in run.events if e["type"] == "stage"]
-    assert stages == ["intake", "evidence", "estimate", "scorers", "verdict", "persist"]
+    # the risk scan is an evidence-derived step, reported under the "evidence" stage
+    assert stages == ["intake", "evidence", "estimate", "evidence", "scorers", "verdict", "persist"]
     assert [e["seq"] for e in run.events] == list(range(1, len(run.events) + 1))
     assert run.events[-1]["type"] == "done"
     assert any(e["type"] == "decision" and e.get("stage") == "stability" for e in run.events)

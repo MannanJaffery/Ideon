@@ -82,6 +82,21 @@ _COMMON_CAPS = {
 }
 
 
+_LEADING_NAME_RX = re.compile(
+    r"^([A-Z][a-zA-Z0-9]{2,})\s+"
+    r"(?:is|was|already|offers|provides|does|has|can|lets|covers|supports|solves)\b"
+)
+
+
+def product_names(quote: str) -> list[str]:
+    """Capitalised product-like names in a quote (sentence-initial words only count before a verb cue)."""
+    names = [n for n in _NAME_RX.findall(quote) if n not in _COMMON_CAPS]
+    lead = _LEADING_NAME_RX.match(quote.strip())
+    if lead and lead.group(1) not in _COMMON_CAPS and lead.group(1) not in names:
+        names.insert(0, lead.group(1))
+    return names
+
+
 def _contains(text: str, term: str) -> bool:
     return re.search(rf"\b{re.escape(term)}", text) is not None
 
@@ -127,8 +142,8 @@ def competitors(evidence: list[EvidenceItem]) -> tuple[int, list[str]]:
     for e in evidence:
         if any(cue in e.quote.lower() for cue in INCUMBENT_CUES):
             cue_cards.add(e.card_id)
-            for name in _NAME_RX.findall(e.quote):
-                if name not in _COMMON_CAPS and name not in names:
+            for name in product_names(e.quote):
+                if name not in names:
                     names.append(name)
     return max(len(cue_cards), len(names)), names
 

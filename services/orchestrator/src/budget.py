@@ -24,6 +24,7 @@ class Estimate:
 # Typical sizes: one scorer call ~900 in / 150 out x 6 dimensions; the 3-round debate runs
 # Ideator + Gap Analyst + Skeptic + Critic per round; scouting fetches ~8 pages per source x 3 sources.
 ESTIMATES: dict[str, Estimate] = {
+    "estimate": Estimate(tokens_in=900, tokens_out=250),
     "scorers": Estimate(tokens_in=5400, tokens_out=900),
     "ideation": Estimate(tokens_in=24000, tokens_out=6300),
     "scouting": Estimate(pages=24, action="deep_search"),

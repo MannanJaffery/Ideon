@@ -19,9 +19,11 @@ from . import llm
 from .contracts import GapRequest, IdeateRequest, ResolveRequest, SkepticRequest
 from .critic import verify_claims_async
 from .debate import resolve_round, run_debate
+from .estimator import run_estimator
 from .generators import run_gap_analyst, run_ideator, run_skeptic
 from .llm import UsageMeter
 from .rails import RAIL_STATS, check_input_rail, run_rail, sanitize_untrusted
+from .risk import scan
 from .scoring import score_all
 
 SCORER_URL = os.getenv("SCORER_URL", "http://scorer:8005")
@@ -133,6 +135,33 @@ def metrics() -> Response:
     lines = [f"ideon_agents_{name}_total {value}" for name, value in sorted(llm.STATS.items())]
     lines.append(f"ideon_agents_blocked_injections_total {RAIL_STATS['blocked_injections']}")
     return Response(content="\n".join(lines) + "\n", media_type="text/plain; version=0.0.4")
+
+
+class EstimateRequest(BaseModel):
+    idea_text: str = Field(..., min_length=5, max_length=8000)
+    profile: StudentProfile
+    scope_factor: float = Field(default=1.0, gt=0, le=2.0)
+
+
+@app.post("/estimate")
+async def estimate_hours(req: EstimateRequest) -> dict[str, Any]:
+    """Build-hours estimate: LLM with rubric + sanity bounds, or the marked heuristic fallback."""
+    _guard(req.idea_text, "idea_text")
+    estimate, call = await run_estimator(req.idea_text, req.profile, req.scope_factor)
+    return {"estimate": estimate, "calls": [call.to_dict()], "usage": UsageMeter([call]).usage()}
+
+
+class RiskRequest(BaseModel):
+    idea_text: str = Field(..., min_length=5, max_length=8000)
+    evidence: list[EvidenceItem] = Field(default_factory=list)
+
+
+@app.post("/risk")
+def risk_scan(req: RiskRequest) -> dict[str, Any]:
+    """Risk blocker and duplicate-product detection from retrieved evidence (feeds the M11 gates)."""
+    _guard(req.idea_text, "idea_text")
+    evidence = [e.model_copy(update={"quote": sanitize_untrusted(e.quote)[0]}) for e in req.evidence]
+    return scan(req.idea_text, evidence)
 
 
 @app.post("/score-all")
