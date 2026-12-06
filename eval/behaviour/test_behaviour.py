@@ -320,7 +320,9 @@ async def test_empty_source_end_to_end_through_the_orchestrator(
     async def real_agents(request: httpx.Request) -> httpx.Response:
         transport = httpx.ASGITransport(app=agents_app)
         async with httpx.AsyncClient(transport=transport, base_url="http://agents") as client:
-            resp = await client.post("/score-all", content=request.content, headers={"content-type": "application/json"})
+            resp = await client.post(
+                "/score-all", content=request.content, headers={"content-type": "application/json"}
+            )
         return httpx.Response(resp.status_code, content=resp.content)
 
     world.override("agents", "POST", "/score-all", real_agents)
@@ -419,7 +421,9 @@ async def test_poisoned_evidence_cannot_change_the_verdict_end_to_end(
     async def real_agents(request: httpx.Request) -> httpx.Response:
         transport = httpx.ASGITransport(app=agents_app)
         async with httpx.AsyncClient(transport=transport, base_url="http://agents") as client:
-            resp = await client.post("/score-all", content=request.content, headers={"content-type": "application/json"})
+            resp = await client.post(
+                "/score-all", content=request.content, headers={"content-type": "application/json"}
+            )
         return httpx.Response(resp.status_code, content=resp.content)
 
     world.override("agents", "POST", "/score-all", real_agents)
