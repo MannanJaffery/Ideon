@@ -1,11 +1,11 @@
 # Screenshot checklist (one-line caption each)
 
-Captured images are in `docs/screenshots/` (captions in `CAPTIONS.md`). Still to do by the author: the green and failing GitHub Actions runs.
+Captured images are in `docs/screenshots/` (captions in `CAPTIONS.md`). All required screenshots have been captured.
 
 ## GitHub
 - [x] Protected `main` (Settings -> Branches) and a pull request showing the required checks
 - [x] The deliberate merge-conflict pull request, resolved
-- [ ] A green and a failing GitHub Actions run (`pr-checks`; break a test on a throwaway branch for the red one)
+- [x] A green and a failing GitHub Actions run (`pr-checks`: `ci-correct.png` and `ci-incorrect.png`)
 
 ## Jenkins (see README "Jenkins")
 - [x] A green Jenkins run (all stages)

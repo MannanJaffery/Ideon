@@ -166,6 +166,17 @@ def build() -> None:
             story.append(figure(img.group(1), img.group(2)))
         elif line == "{{ARCH_FIGURE}}":
             story.append(architecture())
+        elif line.startswith("### "):
+            h3 = ParagraphStyle(
+                "h3",
+                parent=BODY,
+                fontSize=9.8,
+                leading=12.5,
+                spaceBefore=4,
+                spaceAfter=2,
+                textColor=colors.HexColor("#1e293b"),
+            )
+            story.append(Paragraph(f"<b>{inline(line[4:])}</b>", h3))
         elif line.startswith("## "):
             story.append(Paragraph(inline(line[3:]), H2))
         elif line.startswith("# "):
@@ -175,16 +186,41 @@ def build() -> None:
         else:
             story.append(Paragraph(inline(line), BODY))
     flush()
+
+    def draw_page_chrome(canvas, doc_obj) -> None:
+        canvas.saveState()
+        w, h = A4
+        margin = 8 * mm
+        # Crisp outer border + subtle inner accent border
+        canvas.setStrokeColor(colors.HexColor("#3730a3"))
+        canvas.setLineWidth(1.0)
+        canvas.rect(margin, margin, w - 2 * margin, h - 2 * margin)
+        canvas.setStrokeColor(colors.HexColor("#c7d2fe"))
+        canvas.setLineWidth(0.4)
+        inner = margin + 1.2 * mm
+        canvas.rect(inner, inner, w - 2 * inner, h - 2 * inner)
+        # Header
+        canvas.setFont("Helvetica", 7.5)
+        canvas.setFillColor(colors.HexColor("#475569"))
+        canvas.drawString(15 * mm, h - 11.5 * mm, "Ideon — CS4032 Semester Project Report")
+        canvas.drawRightString(
+            w - 15 * mm, h - 11.5 * mm, "Abdul Mannan (i24-3038)  |  Zain Sheraz (i24-3115)"
+        )
+        # Footer
+        canvas.drawString(15 * mm, 10.5 * mm, "GitHub: MannanJaffery/Ideon")
+        canvas.drawRightString(w - 15 * mm, 10.5 * mm, f"Page {doc_obj.page}")
+        canvas.restoreState()
+
     doc = SimpleDocTemplate(
         str(OUT),
         pagesize=A4,
         leftMargin=15 * mm,
         rightMargin=15 * mm,
-        topMargin=14 * mm,
-        bottomMargin=14 * mm,
-        title="Ideon report",
+        topMargin=16 * mm,
+        bottomMargin=15 * mm,
+        title="Ideon — CS4032 Semester Project Report",
     )
-    doc.build(story)
+    doc.build(story, onFirstPage=draw_page_chrome, onLaterPages=draw_page_chrome)
     print(f"wrote {OUT}")
 
 
