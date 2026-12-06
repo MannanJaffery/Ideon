@@ -8,7 +8,7 @@ set -euo pipefail
 NS="${NAMESPACE:-idea-validator}"
 DEP=gateway
 GOOD="${1:-$(kubectl get deploy/$DEP -n "$NS" -o jsonpath='{.spec.template.spec.containers[0].image}')}"
-BAD="${GOOD%%:*}:does-not-exist"
+BAD="${GOOD%:*}:does-not-exist"  # strip only the tag (the registry may contain a port)
 PF_PORT="${PF_PORT:-18080}"
 
 echo "== current: $GOOD"

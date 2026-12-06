@@ -33,13 +33,13 @@ pipeline {
     }
     stage('Build & tag by commit SHA') {
       steps {
-        sh 'IDEON_TAG=${TAG} ./scripts/build_images.sh ${REGISTRY}'
+        sh 'IDEON_TAG=${TAG} bash ./scripts/build_images.sh ${REGISTRY}'
         sh 'docker build -f eval/Dockerfile -t ${REGISTRY}/ideon-eval:${TAG} .'
       }
     }
     stage('Push') {
       steps {
-        sh './scripts/push_images.sh ${TAG} ${REGISTRY}'
+        sh 'bash ./scripts/push_images.sh ${TAG} ${REGISTRY}'
       }
     }
     stage('Deploy') {
@@ -47,7 +47,7 @@ pipeline {
         sh '''
           set -eu
           kubectl apply -f k8s/00-namespace.yaml
-          ./scripts/k8s_create_secrets.sh          # creates only if missing; never overwrites existing secrets
+          bash ./scripts/k8s_create_secrets.sh          # creates only if missing; never overwrites existing secrets
           kubectl apply -f k8s/                    # secrets/ and jobs/ are sub-directories and are NOT applied
           # no `|| true`: a failing set image fails the build and triggers the rollback below
           for svc in ${SERVICES}; do
@@ -61,7 +61,7 @@ pipeline {
     }
     stage('Smoke test') {
       steps {
-        sh './scripts/smoke_test.sh'
+        sh 'bash ./scripts/smoke_test.sh'
       }
     }
     stage('Full evaluation') {
@@ -76,7 +76,7 @@ pipeline {
           set -eu
           kubectl delete job ideon-eval -n ${NAMESPACE} --ignore-not-found
           sed "s#ideon/ideon-eval:dev#${REGISTRY}/ideon-eval:${TAG}#" k8s/jobs/eval-job.yaml | kubectl apply -f -
-          ./scripts/check_eval.sh
+          bash ./scripts/check_eval.sh
         '''
       }
     }

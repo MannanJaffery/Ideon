@@ -10,6 +10,8 @@ FROM nginxinc/nginx-unprivileged:1.27.3-alpine
 COPY --from=build /app/dist /usr/share/nginx/html
 COPY services/ui/nginx.conf.template /etc/nginx/ideon.conf.template
 COPY services/ui/docker-entrypoint.sh /docker-entrypoint-ideon.sh
+USER root
+RUN sed -i 's/\r$//' /docker-entrypoint-ideon.sh
 USER 101
 EXPOSE 8080
 HEALTHCHECK --interval=15s --timeout=5s --start-period=10s --retries=5 \

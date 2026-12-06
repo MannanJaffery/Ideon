@@ -58,3 +58,5 @@ ideon_colab_bundle.zip
 ideon_eval_bundle.zip
 PROJECT_STATUS_AND_INSTRUCTIONS.md
 colab/
+
+.playwright-mcp/
