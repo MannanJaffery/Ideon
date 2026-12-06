@@ -3,25 +3,25 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from enum import Enum
+from enum import StrEnum
 from typing import Any
 
 from pydantic import BaseModel, Field, field_validator
 
 
-class GoalType(str, Enum):
+class GoalType(StrEnum):
     STARTUP = "startup"
     PORTFOLIO = "portfolio"
     COURSE_PROJECT = "course_project"
 
 
-class ComputeTier(str, Enum):
+class ComputeTier(StrEnum):
     LAPTOP = "laptop"
     FREE_GPU = "free_gpu"
     PAID = "paid"
 
 
-class DimensionName(str, Enum):
+class DimensionName(StrEnum):
     DEMAND_PAIN = "demand_pain"
     COMPETITION = "competition"
     DIFFERENTIATION = "differentiation"
@@ -30,30 +30,30 @@ class DimensionName(str, Enum):
     LEARNING = "learning"
 
 
-class VerdictLabel(str, Enum):
+class VerdictLabel(StrEnum):
     GO = "GO"
     PIVOT = "PIVOT"
     NO_GO = "NO-GO"
     INSUFFICIENT_EVIDENCE = "INSUFFICIENT_EVIDENCE"
 
 
-class StabilityLabel(str, Enum):
+class StabilityLabel(StrEnum):
     STABLE = "STABLE"
     BORDERLINE = "BORDERLINE"
 
 
-class GateStatus(str, Enum):
+class GateStatus(StrEnum):
     PASS = "pass"
     FAIL = "fail"
 
 
-class TraceKind(str, Enum):
+class TraceKind(StrEnum):
     TOOL_CALL = "tool_call"
     LLM_CALL = "llm_call"
     DECISION = "decision"
 
 
-class ApprovalStatus(str, Enum):
+class ApprovalStatus(StrEnum):
     PENDING = "pending"
     APPROVED = "approved"
     DECLINED = "declined"
