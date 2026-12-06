@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import cast
+
 from ideon_schemas import ComputeTier, GoalType, StudentProfile
 from sqlalchemy.orm import Session
 
@@ -13,10 +15,10 @@ class UserRepository:
         self.db = db
 
     def get_by_email(self, email: str) -> UserRow | None:
-        return self.db.query(UserRow).filter(UserRow.email == email).first()
+        return cast(UserRow | None, self.db.query(UserRow).filter(UserRow.email == email).first())
 
     def get_by_id(self, user_id: str) -> UserRow | None:
-        return self.db.query(UserRow).filter(UserRow.id == user_id).first()
+        return cast(UserRow | None, self.db.query(UserRow).filter(UserRow.id == user_id).first())
 
     def create_user(self, user_id: str, email: str, password_hash: str) -> UserRow:
         user = UserRow(id=user_id, email=email, password_hash=password_hash)
