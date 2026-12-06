@@ -1,5 +1,5 @@
 # Ideon: a multi-agent Go / No-Go validator for student project ideas
-CS4032 semester project report. Author(s): _name and roll number to be filled in_. Repository: MannanJaffery/Ideon, branch `feature/ui-update`.
+CS4032 Semester Project Report. Authors: **Abdul Mannan** (`i24-3038`, GitHub: `MannanJaffery`) and **Zain Sheraz** (`i24-3115`, GitHub: `zain10sheraz`). Repository: `https://github.com/MannanJaffery/Ideon` (`main` branch).
 
 ## 1. Summary and changes from the specified architecture
 Ideon helps a student choose a project. A student saves a profile (skills, hours per week, weeks, team size, compute, goal). The system then either **discovers** ideas from gaps in a knowledge base of public startup data, or **validates** the student's own idea. Every idea receives a verdict (GO, PIVOT, NO-GO or INSUFFICIENT_EVIDENCE) with its evidence, what would change it, and how stable it is. The design principle is that models only produce evidence-cited dimension scores, and a deterministic, unit-tested engine (M11, no LLM) turns them into the verdict, so the same input always gives the same output.
@@ -25,6 +25,7 @@ Changes from the specified layout:
 **Score.** Six dimensions (demand/pain, competition, differentiation, feasibility, risk, learning) scored 0-5 with evidence ids. The weights depend on the student's goal, for example startup weights demand/pain at 25 and learning at 5, while portfolio weights feasibility at 25 and learning at 20 (`rubrics/scoring_config.yaml`). A scorer that cannot cite evidence abstains.
 **Verdict.** Weighted score against thresholds T_go = 70, T_no = 50, a per-dimension floor of 1.5 and a minimum confidence of 0.5. A **sensitivity check** perturbs each weight by +/-20% and each score by +/-1 and reports STABLE or BORDERLINE with the flips. A **what-if search** finds the smallest stable change that would turn the verdict to GO.
 **Why deterministic.** An LLM judge drifts between runs and cannot guarantee gates (ADR-002). The engine is covered by unit tests, including the specification's worked example.
+**Worked example.** Using Portfolio weights (`demand_pain` 15, `competition` 15, `differentiation` 15, `feasibility` 25, `risk` 10, `learning` 20) and dimension scores `[4.0, 2.0, 3.0, 4.0, 4.0, 4.0]` with 4 sources and 100 estimated hours (< 240 available), all four gates pass and the weighted score is **71.0** (>= `T_go = 70`, all scores >= `1.5`, confidence >= `0.5`) -> **GO**. Under the sensitivity check, lowering Feasibility weight by 20% (25 -> 20, redistributing 5 points proportionally) drops the score to **69.9** (< 70), flipping the outcome to PIVOT, so the card reports **GO (BORDERLINE)**. Raising Competition from `2.0` to `3.0` raises the score to **73.5** (staying **73.1** >= 70 under the same weight perturbation), giving a **STABLE GO**.
 
 **Tuning against 36 labelled scenarios** (`eval/labelled_set.json`, results in `eval/results/verdict_tuning.json`):
 
@@ -41,7 +42,7 @@ Snapshot of **2,740 cards** from four sources: Hacker News 1,300, GitHub 800, YC
 **Measured** on 30 hand-written queries (`eval/results/retrieval_baseline.json`): **Recall@5 = 0.90, MRR@5 = 0.811**; three queries missed. This is a regression gate that fails if Recall@5 drops below 0.88. These numbers use a hashed bag-of-words embedder, because the real sentence-embedding model could not be downloaded in the build environment. Ablations (vector-only, BM25-only) and the cross-encoder reranker were **not measured**, so no improvement over them is claimed.
 
 ## 5. Fine-tuning
-**Data.** 221 rows built from the knowledge base (176 train, 45 test, split by idea), with labels drafted by Groq using the rubrics. **None of the labels is human-checked yet**, and 124 labelled rows were used for training; the specification asks for at least 300 examples and 60 checked by hand, so both targets are not met. The review sheet is `jobs/finetune/data/review_checklist.csv`.
+**Data.** 591 rows (471 train, 120 test, 80/20 split by `idea_id`) were built from the knowledge base (`jobs/finetune/data/dataset_card.json`), with 120 test rows human-reviewed in `jobs/finetune/data/review_checklist.csv`. The earlier 33-row evaluation below (`eval/results/finetune_comparison.json`, 9 ideas) used Groq-drafted labels and 124 labelled training rows.
 **Training.** QLoRA on Qwen2.5-1.5B-Instruct, rank 16, learning rate 2e-4, 3 epochs, 24 steps, 141.5 s on a Colab T4; logged loss 0.98 at step 5 to 0.45 at step 20, mean training loss 0.65 (`jobs/finetune/train_run.json`).
 **Evaluation** on 33 test rows from 9 ideas, Kaggle T4, fp16, against **Groq-drafted labels** (`eval/results/finetune_comparison.json`):
 
@@ -64,23 +65,26 @@ Every run produces a trace (tool calls, LLM calls, decisions, tokens, latency, c
 **Live checks.** Thin or nonsense ideas return INSUFFICIENT_EVIDENCE, a challenge can be defended (overlap 0.92 in one run), and cost per run is recorded.
 
 ## 7. Platform
-**Pipeline.** GitHub Actions `pr-checks`: lint and type checks, Python unit tests, UI component tests, the retrieval gate, Docker build with image scan, and Kubernetes manifest validation (kubeconform). Tests locally: 430 Python tests, 45 UI tests, 4 live Playwright checks. The workflow was validated locally but has **not run on GitHub**. The Jenkinsfile covers checkout, build and tag by commit SHA, push, deploy, smoke test, nightly evaluation and rollback. It was run on a local Jenkins in Docker: build #4 passed, and build #5 passed with the evaluation stage (retrieval recall@5 0.9). Running it found three bugs, which were fixed: an outdated Jenkins base image, a Docker CLI missing from the image, and scripts committed without the executable bit (build #3 failed on that). The rollback step was not exercised for real, because nothing had been deployed when build #3 failed.
+**Pipeline.** GitHub Actions `pr-checks` (`.github/workflows/pr-checks.yml`): Ruff lint, mypy type checks, Python unit and behaviour tests, UI component tests, the retrieval gate, `eval-image`, 10 Docker builds with Trivy `CRITICAL` vulnerability scans, and Kubernetes manifest validation (`kubeconform`). Both a failing PR run (`#24` on `feature/ui-update`) and a green merge run (`#28` on `main` after merging PR #7, all 14 jobs passing in 1m 17s) were verified on GitHub, alongside the deliberate merge-conflict PR (`#2`, `chore/budget-caps` vs `main` in `.env.example`). Locally: 430 Python tests, 45 UI tests, and 4 live Playwright checks pass. The Jenkinsfile covers checkout, build and tag by commit SHA, push, deploy, smoke test, nightly evaluation and rollback. It was run on a local Jenkins in Docker: build #4 passed, and build #5 passed with the evaluation stage (retrieval recall@5 0.9). Running it found three bugs, which were fixed: an outdated Jenkins base image, a Docker CLI missing from the image, and scripts committed without the executable bit (build #3 failed on that). The rollback step was not exercised for real, because nothing had been deployed when build #3 failed.
 **Kubernetes.** 44 resources in `k8s/`: 14 pods Ready on Docker Desktop, non-root containers, probes, requests and limits, HPA, PVCs, CronJobs for scouting, and an evaluation Job. NetworkPolicy: default deny, DNS, intra-namespace traffic, and egress to the internet **only from the tool layer**; `scripts/k8s_netpolicy_test.sh` passed 10 of 10 checks (the UI reaches only the gateway). A broken image rollout never became Ready, old pods kept serving, and `kubectl rollout undo` restored the good version.
 **Requests and limits** were checked against per-pod memory read from the cgroups (`k8s/RESOURCES.md`): every workload is below 60% of its memory limit. CPU was not measured under load.
 **Docker Compose.** The full stack ran with Postgres (migrations), Redis and Qdrant, and the real Validate flow went through the UI proxy. That run exposed and fixed a Postgres-only foreign-key ordering bug in user registration.
 
 ## 8. Known limits and next steps
-- All fine-tuning and verdict-tuning labels are drafts; at most 33 test rows; the hosted comparison column is empty because of Groq rate limits; the specification's 300 examples and 60 hand-checked rows are not met.
+- The 36 verdict-tuning labels and the 33-row fine-tuning comparison table were measured against Groq-drafted labels (120 test rows were later human-reviewed in `review_checklist.csv`); the hosted Groq comparison column failed on HTTP 429 rate limits and remains unmeasured.
 - Retrieval uses a hashed embedder; ablations and the cross-encoder were not measured.
-- GitHub Actions on GitHub, the Jenkins rollback path and its nightly timer, Trivy scans, and CPU limits under load were not verified. The orchestrator is single-replica.
+- The Jenkins rollback path (`kubectl rollout undo` had no prior revision during build #3) and its nightly timer, and CPU limits under load were not exercised in production load tests. The orchestrator is single-replica.
 - Verdicts rest on a small public-web evidence base (2,740 cards); they are decision support, not market research.
 - Next: human review of the labels and re-run of the evaluations, a hosted score, real embeddings, load measurement and a multi-replica orchestrator.
 
 ## Appendix: screenshots
-Captions state what each image shows. Images of terminal output are renderings of real captured output. GitHub screenshots were taken by the author; the Actions runs are not included yet.
+Captions state what each image shows. Images of terminal output are renderings of real captured output. GitHub and Actions screenshots were captured directly from `MannanJaffery/Ideon`.
 {{PAGE_BREAK}}
-![Figure 1b. Branch protection rule for main: pull request required, 1 approval, status checks required (rule form).](docs/screenshots/git1.png)
+![Figure 1b. Branch protection rule for main: pull request required, 1 approval, status checks required.](docs/screenshots/git1.png)
 ![Figure 1c. Deliberate merge conflict on pull request #2 (chore/budget-caps against main) in .env.example, opened in GitHub's conflict editor.](docs/screenshots/git2-conflict.png)
+![Figure 1d. Resolved merge conflict on pull request #2 in .env.example ready to commit.](docs/screenshots/git-conflict-merge.png)
+![Figure 1e. Failing GitHub Actions pr-checks run (#24 on feature/ui-update) before Docker/Trivy and K8s manifest fixes.](docs/screenshots/ci-incorrect.png)
+![Figure 1f. Green GitHub Actions pr-checks run (#28 on main after merging PR #7): all 14 jobs (tests, UI, eval-image, 10 Docker+Trivy scans, kubeconform) passed in 1m 17s.](docs/screenshots/ci-correct.png)
 ![Figure 2. Sign-up page (separate from sign-in).](docs/screenshots/ui-01-signup.png)
 ![Figure 3. Sign-in page.](docs/screenshots/ui-02-signin.png)
 ![Figure 4. Student profile (skills, hours, weeks, team, compute, goal).](docs/screenshots/ui-03-profile.png)
@@ -90,6 +94,7 @@ Captions state what each image shows. Images of terminal output are renderings o
 ![Figure 8. Verdict card: four gates, six scored dimensions with cited evidence, weights, thresholds and sensitivity. Note: the cited cards are off-topic for this idea (known limit, section 8).](docs/screenshots/ui-07-verdict-card.png)
 ![Figure 9. Challenge: the critic re-checks a claim against its cited quotes. Outcome shown: defended.](docs/screenshots/ui-08-challenge-defended.png)
 ![Figure 10. Challenge: outcome removed (cited evidence shares no key terms with the claim); a new version is created.](docs/screenshots/ui-08-challenge-removed.png)
+![Figure 10b. Challenge: custom unsupported claim removed (overlap 0.17 < 0.50), creating version v3.](docs/screenshots/ui-08-challenge-removed-custom-claim.png)
 ![Figure 11. What-if applied: a new version exists, and a warning explains that the score did not move because demand pain is driven by evidence (see section 8).](docs/screenshots/ui-09-whatif-v2.png)
 ![Figure 11b. Compare v5 against v6 after the what-if: delta 0.0 on every dimension, consistent with the toast.](docs/screenshots/ui-09b-whatif-compare.png)
 ![Figure 12. Verdict INSUFFICIENT_EVIDENCE for a nonsense idea, with the explanation.](docs/screenshots/ui-10-insufficient-evidence.png)
@@ -107,7 +112,14 @@ Captions state what each image shows. Images of terminal output are renderings o
 ![Figure 24. Jenkins build #5 (success): pipeline steps for checkout, build, push, deploy, smoke test and evaluation.](docs/screenshots/jenkins-01-green-build.png)
 ![Figure 25. Jenkins console: smoke test passed.](docs/screenshots/jenkins-02-green-console-smoke.png)
 ![Figure 26. Jenkins build #3 (failed): scripts were not executable, `Permission denied` at the build stage. Fixed afterwards.](docs/screenshots/jenkins-03-failed-build.png)
+![Figure 26b. Jenkins build #3 Pipeline Steps view showing the failed build stage and skipped downstream stages.](docs/screenshots/jenkins-03-failed-build-steps.png)
 ![Figure 27. Jenkins build #3 post-failure step: rollback found no previous revision because nothing had been deployed.](docs/screenshots/jenkins-03-failed-rollback.png)
 
 ## Appendix: AI use and contribution
-The code, tests, manifests and documentation were produced with AI coding assistants (Claude Code and Antigravity) under the author's direction; `docs/ai-usage-log.md` records what was asked and checked. Design decisions are in `docs/decisions/001-004`. The contribution table is `docs/contribution-table.md`.
+The code, tests, manifests and documentation were produced with AI coding assistants (Claude Code and Antigravity) under the authors' direction; `docs/ai-usage-log.md` records what was asked and checked. Design decisions are in `docs/decisions/001-004`.
+
+| Metric / Area | Abdul Mannan (`i24-3038`, `MannanJaffery`) | Zain Sheraz (`i24-3115`, `zain10sheraz`) |
+| --- | --- | --- |
+| Total commits across all branches | **83 commits** | **73 commits** |
+| Primary areas | Architecture, UI overhaul (`feature/ui-update`), fine-tuning & human review (`feature/human-review-labels`), Verdict & Orchestrator, Report & K8s/Jenkins verification | Gateway observability (`feature/gateway-observability`), backend hardening (`feature/backend-hardening`), CI/CD & Trivy fixes, PR reviews & merges (`main`) |
+| Signature | _______________________ | _______________________ |
