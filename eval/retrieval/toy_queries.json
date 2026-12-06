@@ -1,0 +1,22 @@
+[
+  {"query": "kubernetes networkpolicy visualizer", "expected_card_id": "card_r01"},
+  {"query": "async code review bot solo developer", "expected_card_id": "card_r02"},
+  {"query": "slow csv export pandas memory", "expected_card_id": "card_r03"},
+  {"query": "invoice automation freelancer tax", "expected_card_id": "card_r04"},
+  {"query": "local llm fine tuning lora qlora", "expected_card_id": "card_r05"},
+  {"query": "accessibility audit chrome devtools", "expected_card_id": "card_r06"},
+  {"query": "postgres query plan analyzer", "expected_card_id": "card_r07"},
+  {"query": "student study planner spaced repetition", "expected_card_id": "card_r08"},
+  {"query": "github actions flaky test detector", "expected_card_id": "card_r09"},
+  {"query": "prompt injection firewall guardrail", "expected_card_id": "card_r10"},
+  {"query": "docker image vulnerability scanner trivy", "expected_card_id": "card_r11"},
+  {"query": "podcast transcript summarizer obsidian", "expected_card_id": "card_r12"},
+  {"query": "micro saas churn analytics stripe", "expected_card_id": "card_r13"},
+  {"query": "fastapi rate limiter redis middleware", "expected_card_id": "card_r14"},
+  {"query": "openapi schema diff breaking change", "expected_card_id": "card_r15"},
+  {"query": "resume bullet tailor job description", "expected_card_id": "card_r16"},
+  {"query": "terraform drift detection slack alert", "expected_card_id": "card_r17"},
+  {"query": "youtube chapter generator timestamps", "expected_card_id": "card_r18"},
+  {"query": "rag hybrid search reranking bm25", "expected_card_id": "card_r19"},
+  {"query": "jenkins pipeline log anomaly detector", "expected_card_id": "card_r20"}
+]

@@ -27,7 +27,7 @@ D = DimensionName
 
 
 def test_every_what_would_make_go_proposal_really_produces_go_when_applied() -> None:
-    base = dict.fromkeys(DimensionName, 3.2)  # 64.0 -> PIVOT
+    base: dict[DimensionName, float] = {d: 3.2 for d in DimensionName}  # 64.0 -> PIVOT
     res = run(base)
     assert res.verdict == VerdictLabel.PIVOT and res.what_would_make_go
     for proposal in res.what_would_make_go:

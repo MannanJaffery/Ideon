@@ -1,22 +1,337 @@
 {
+  "labelled_set": {
+    "path": "eval/labelled_set.json",
+    "items": 36,
+    "human_verified": 0,
+    "proposed_only": 36,
+    "labelled_by": [
+      "pending-human-review"
+    ],
+    "status": "proposed_labels_pending_human_review"
+  },
   "before": {
-    "accuracy": 1.0,
+    "thresholds": {
+      "T_go": 65.0,
+      "T_no": 45.0,
+      "floor": 1.0
+    },
+    "n": 36,
+    "accuracy": 0.694,
     "false_go_on_nogo": 0,
-    "matrix": {
-      "GO->GO": 2,
-      "PIVOT->PIVOT": 2,
-      "NO-GO->NO-GO": 3,
-      "INSUFFICIENT_EVIDENCE->INSUFFICIENT_EVIDENCE": 1
-    }
+    "false_go_total": 9,
+    "missed_go": 0,
+    "confusion_matrix": {
+      "GO": {
+        "GO": 11,
+        "PIVOT": 0,
+        "NO-GO": 0,
+        "INSUFFICIENT_EVIDENCE": 0
+      },
+      "PIVOT": {
+        "GO": 8,
+        "PIVOT": 2,
+        "NO-GO": 0,
+        "INSUFFICIENT_EVIDENCE": 0
+      },
+      "NO-GO": {
+        "GO": 0,
+        "PIVOT": 2,
+        "NO-GO": 7,
+        "INSUFFICIENT_EVIDENCE": 0
+      },
+      "INSUFFICIENT_EVIDENCE": {
+        "GO": 1,
+        "PIVOT": 0,
+        "NO-GO": 0,
+        "INSUFFICIENT_EVIDENCE": 5
+      }
+    },
+    "per_class": {
+      "GO": {
+        "support": 11,
+        "precision": 0.55,
+        "recall": 1.0
+      },
+      "PIVOT": {
+        "support": 10,
+        "precision": 0.5,
+        "recall": 0.2
+      },
+      "NO-GO": {
+        "support": 9,
+        "precision": 1.0,
+        "recall": 0.778
+      },
+      "INSUFFICIENT_EVIDENCE": {
+        "support": 6,
+        "precision": 1.0,
+        "recall": 0.833
+      }
+    },
+    "disagreements": [
+      {
+        "id": "L07",
+        "title": "Another to-do list app",
+        "human": "NO-GO",
+        "predicted": "PIVOT",
+        "score": 53.0,
+        "category": "clear_no_go"
+      },
+      {
+        "id": "L13",
+        "title": "Podcast transcript summarizer for Obsidian",
+        "human": "PIVOT",
+        "predicted": "GO",
+        "score": 74.5,
+        "category": "pivot"
+      },
+      {
+        "id": "L14",
+        "title": "Resume bullet tailor for job descriptions",
+        "human": "PIVOT",
+        "predicted": "GO",
+        "score": 67.0,
+        "category": "pivot"
+      },
+      {
+        "id": "L15",
+        "title": "Invoice automation for freelancers",
+        "human": "PIVOT",
+        "predicted": "GO",
+        "score": 67.0,
+        "category": "pivot"
+      },
+      {
+        "id": "L17",
+        "title": "Minecraft server dashboard",
+        "human": "PIVOT",
+        "predicted": "GO",
+        "score": 72.0,
+        "category": "pivot"
+      },
+      {
+        "id": "L18",
+        "title": "Flaky test detector for GitHub Actions",
+        "human": "PIVOT",
+        "predicted": "GO",
+        "score": 73.5,
+        "category": "pivot"
+      },
+      {
+        "id": "L20",
+        "title": "Docker image vulnerability dashboard",
+        "human": "PIVOT",
+        "predicted": "GO",
+        "score": 67.0,
+        "category": "borderline"
+      },
+      {
+        "id": "L23",
+        "title": "YouTube chapter generator",
+        "human": "PIVOT",
+        "predicted": "GO",
+        "score": 72.0,
+        "category": "borderline"
+      },
+      {
+        "id": "L24",
+        "title": "Rate-limiter middleware for FastAPI",
+        "human": "PIVOT",
+        "predicted": "GO",
+        "score": 83.0,
+        "category": "borderline"
+      },
+      {
+        "id": "L27",
+        "title": "Quantum-safe email for students",
+        "human": "INSUFFICIENT_EVIDENCE",
+        "predicted": "GO",
+        "score": 77.5,
+        "category": "thin_evidence"
+      },
+      {
+        "id": "L35",
+        "title": "Generic AI chatbot wrapper",
+        "human": "NO-GO",
+        "predicted": "PIVOT",
+        "score": 52.0,
+        "category": "clear_no_go"
+      }
+    ]
   },
   "after": {
-    "accuracy": 1.0,
+    "thresholds": {
+      "T_go": 70.0,
+      "T_no": 50.0,
+      "floor": 1.5
+    },
+    "n": 36,
+    "accuracy": 0.778,
     "false_go_on_nogo": 0,
-    "matrix": {
-      "GO->GO": 2,
-      "PIVOT->PIVOT": 2,
-      "NO-GO->NO-GO": 3,
-      "INSUFFICIENT_EVIDENCE->INSUFFICIENT_EVIDENCE": 1
-    }
-  }
+    "false_go_total": 6,
+    "missed_go": 0,
+    "confusion_matrix": {
+      "GO": {
+        "GO": 11,
+        "PIVOT": 0,
+        "NO-GO": 0,
+        "INSUFFICIENT_EVIDENCE": 0
+      },
+      "PIVOT": {
+        "GO": 5,
+        "PIVOT": 5,
+        "NO-GO": 0,
+        "INSUFFICIENT_EVIDENCE": 0
+      },
+      "NO-GO": {
+        "GO": 0,
+        "PIVOT": 2,
+        "NO-GO": 7,
+        "INSUFFICIENT_EVIDENCE": 0
+      },
+      "INSUFFICIENT_EVIDENCE": {
+        "GO": 1,
+        "PIVOT": 0,
+        "NO-GO": 0,
+        "INSUFFICIENT_EVIDENCE": 5
+      }
+    },
+    "per_class": {
+      "GO": {
+        "support": 11,
+        "precision": 0.647,
+        "recall": 1.0
+      },
+      "PIVOT": {
+        "support": 10,
+        "precision": 0.714,
+        "recall": 0.5
+      },
+      "NO-GO": {
+        "support": 9,
+        "precision": 1.0,
+        "recall": 0.778
+      },
+      "INSUFFICIENT_EVIDENCE": {
+        "support": 6,
+        "precision": 1.0,
+        "recall": 0.833
+      }
+    },
+    "disagreements": [
+      {
+        "id": "L07",
+        "title": "Another to-do list app",
+        "human": "NO-GO",
+        "predicted": "PIVOT",
+        "score": 53.0,
+        "category": "clear_no_go"
+      },
+      {
+        "id": "L13",
+        "title": "Podcast transcript summarizer for Obsidian",
+        "human": "PIVOT",
+        "predicted": "GO",
+        "score": 74.5,
+        "category": "pivot"
+      },
+      {
+        "id": "L17",
+        "title": "Minecraft server dashboard",
+        "human": "PIVOT",
+        "predicted": "GO",
+        "score": 72.0,
+        "category": "pivot"
+      },
+      {
+        "id": "L18",
+        "title": "Flaky test detector for GitHub Actions",
+        "human": "PIVOT",
+        "predicted": "GO",
+        "score": 73.5,
+        "category": "pivot"
+      },
+      {
+        "id": "L23",
+        "title": "YouTube chapter generator",
+        "human": "PIVOT",
+        "predicted": "GO",
+        "score": 72.0,
+        "category": "borderline"
+      },
+      {
+        "id": "L24",
+        "title": "Rate-limiter middleware for FastAPI",
+        "human": "PIVOT",
+        "predicted": "GO",
+        "score": 83.0,
+        "category": "borderline"
+      },
+      {
+        "id": "L27",
+        "title": "Quantum-safe email for students",
+        "human": "INSUFFICIENT_EVIDENCE",
+        "predicted": "GO",
+        "score": 77.5,
+        "category": "thin_evidence"
+      },
+      {
+        "id": "L35",
+        "title": "Generic AI chatbot wrapper",
+        "human": "NO-GO",
+        "predicted": "PIVOT",
+        "score": 52.0,
+        "category": "clear_no_go"
+      }
+    ]
+  },
+  "sweep": {
+    "informational_only": true,
+    "configs_tried": 84,
+    "top": [
+      {
+        "T_go": 75.0,
+        "T_no": 55.0,
+        "floor": 1.0,
+        "accuracy": 0.917,
+        "false_go_on_nogo": 0,
+        "false_go_total": 2
+      },
+      {
+        "T_go": 75.0,
+        "T_no": 55.0,
+        "floor": 1.5,
+        "accuracy": 0.917,
+        "false_go_on_nogo": 0,
+        "false_go_total": 2
+      },
+      {
+        "T_go": 75.0,
+        "T_no": 55.0,
+        "floor": 2.0,
+        "accuracy": 0.917,
+        "false_go_on_nogo": 0,
+        "false_go_total": 2
+      },
+      {
+        "T_go": 75.0,
+        "T_no": 45.0,
+        "floor": 1.0,
+        "accuracy": 0.861,
+        "false_go_on_nogo": 0,
+        "false_go_total": 2
+      },
+      {
+        "T_go": 75.0,
+        "T_no": 45.0,
+        "floor": 1.5,
+        "accuracy": 0.861,
+        "false_go_on_nogo": 0,
+        "false_go_total": 2
+      }
+    ],
+    "configs_tied_for_best_accuracy": 3,
+    "warning": "Small, partly unverified benchmark: do not rewrite thresholds from this sweep."
+  },
+  "config_change": "none: rubrics/scoring_config.yaml left as deployed (labels not human-verified yet)"
 }

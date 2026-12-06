@@ -1,4 +1,4 @@
-"""Retrieval quality gate: Recall@5 >= 0.80 on 20 hand-written queries."""
+"""Fast toy-corpus retrieval gate: Recall@5 >= 0.80 on 20 hand-written queries (20-card corpus)."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ from pathlib import Path
 
 from ideon_schemas import IdeaCard
 
+from services.kb.src.embeddings import HashedEmbedder
 from services.kb.src.store import KnowledgeBaseStore
 
 CORPUS = [
@@ -39,7 +40,7 @@ CORPUS = [
 
 
 def test_retrieval_recall_at_5_gate() -> None:
-    store = KnowledgeBaseStore()
+    store = KnowledgeBaseStore(database_url="sqlite://", embedder=HashedEmbedder())
     cards = [
         IdeaCard(
             id=cid,
@@ -54,7 +55,7 @@ def test_retrieval_recall_at_5_gate() -> None:
     ]
     store.ingest_cards(cards)
 
-    queries_path = Path(__file__).resolve().parent / "queries.json"
+    queries_path = Path(__file__).resolve().parent / "toy_queries.json"
     queries = json.loads(queries_path.read_text(encoding="utf-8"))
     assert len(queries) >= 20
 

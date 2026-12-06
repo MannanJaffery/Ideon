@@ -1,9 +1,17 @@
-"""M10 Scoring Model service: serves fine-tuned rubric scorer with schema retry + Groq fallback."""
+"""M10 Scoring Model service.
+
+Serves (a) a fine-tuned GGUF/transformers model when ``SCORER_MODEL_PATH`` is set, otherwise (b) the honest
+``heuristic-baseline@v1``. Every answer is schema-validated, retried once, then falls back to Groq with
+the real rubric anchors in the prompt (counted in /metrics). Answers without valid evidence ids abstain.
+"""
 
 from __future__ import annotations
 
+import asyncio
 import json
+import logging
 import os
+import re
 from typing import Any
 
 import httpx
@@ -11,12 +19,30 @@ from fastapi import FastAPI, Response
 from ideon_schemas import DimensionName, DimensionScore, EvidenceItem
 from pydantic import BaseModel, Field
 
-GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
-GROQ_MODEL = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")
-LOCAL_MODEL_NAME = os.getenv("SCORER_MODEL_NAME", "scorer-lora@v2")
+from .backends import ModelBackend, load_model_backend
+from .baseline import MODEL_NAME as BASELINE_NAME
+from .baseline import score_dimension
+from .rubrics import build_messages, rubric_tag
 
-app = FastAPI(title="Ideon M10 Scoring Model", version="0.1.0")
-_metrics = {"scores_served": 0, "retries": 0, "fallbacks": 0}
+log = logging.getLogger("scorer")
+
+GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
+# llama-3.3-70b-versatile is no longer served by Groq; GROQ_MODEL overrides this default.
+DEFAULT_GROQ_MODEL = "openai/gpt-oss-120b"
+
+app = FastAPI(title="Ideon M10 Scoring Model", version="0.2.0")
+_metrics = {
+    "scores_served": 0,
+    "retries": 0,
+    "fallbacks": 0,
+    "groq_failures": 0,
+    "abstentions": 0,
+    "baseline_served": 0,
+    "model_served": 0,
+}
+_model: ModelBackend | None = None
+_model_error: str | None = None
+_model_tried = False
 
 
 class ScoreRequest(BaseModel):
@@ -27,99 +53,139 @@ class ScoreRequest(BaseModel):
     features: dict[str, float | int | str | bool] = Field(default_factory=dict)
 
 
-def _local_lora_infer(req: ScoreRequest) -> str:
-    """Deterministic local rubric-calibrated inference (simulates quantized LoRA GGUF on CPU)."""
-    if not req.evidence:
-        return json.dumps(
-            {
-                "dimension": req.dimension.value,
-                "score": 0.0,
-                "confidence": 0.0,
-                "evidence_ids": [],
-                "features": req.features,
-                "reason": "No KB evidence provided; abstaining.",
-                "rubric_version": f"{req.dimension.value}@{req.rubric_version}",
-                "model": LOCAL_MODEL_NAME,
-                "abstained": True,
-            }
-        )
-
-    n_ev = len(req.evidence)
-    base = min(4.5, 2.0 + 0.5 * min(5, n_ev))
-    if req.dimension == DimensionName.FEASIBILITY and float(req.features.get("hours_ratio", 0.5)) > 1.0:
-        base = 1.5
-    ev_ids = [e.evidence_id for e in req.evidence[:3]]
-    return json.dumps(
-        {
-            "dimension": req.dimension.value,
-            "score": round(base * 2) / 2,
-            "confidence": round(min(0.92, 0.55 + 0.08 * n_ev), 2),
-            "evidence_ids": ev_ids,
-            "features": req.features,
-            "reason": f"Grounded in {len(ev_ids)} KB items ({', '.join(ev_ids)}).",
-            "rubric_version": f"{req.dimension.value}@{req.rubric_version}",
-            "model": LOCAL_MODEL_NAME,
-            "abstained": False,
-        }
-    )
-
-
-async def _groq_fallback(req: ScoreRequest) -> DimensionScore:
-    _metrics["fallbacks"] += 1
-    ev_ids = [e.evidence_id for e in req.evidence[:3]]
-    if GROQ_API_KEY:
+# ----------------------------------------------------------------------------- model selection
+def _get_model() -> ModelBackend | None:
+    """Lazy-load the fine-tuned model once; a load failure is remembered and reported (baseline is used)."""
+    global _model, _model_error, _model_tried
+    path = os.getenv("SCORER_MODEL_PATH", "")
+    if not path:
+        return None
+    if not _model_tried:
+        _model_tried = True
         try:
-            prompt = (
-                f"Score {req.dimension.value} (0-5) using rubric {req.rubric_version}. "
-                f"Idea: {req.idea_text[:400]}. Evidence IDs: {ev_ids}. Reply JSON only."
-            )
-            async with httpx.AsyncClient(timeout=15.0) as client:
-                resp = await client.post(
-                    "https://api.groq.com/openai/v1/chat/completions",
-                    headers={"Authorization": f"Bearer {GROQ_API_KEY}"},
-                    json={
-                        "model": GROQ_MODEL,
-                        "messages": [{"role": "user", "content": prompt}],
-                        "temperature": 0.1,
-                    },
-                )
-                if resp.status_code == 200:
-                    content = resp.json()["choices"][0]["message"]["content"]
-                    parsed = json.loads(content)
-                    return DimensionScore(
-                        dimension=req.dimension,
-                        score=float(parsed["score"]),
-                        confidence=float(parsed.get("confidence", 0.7)),
-                        evidence_ids=parsed.get("evidence_ids", ev_ids),
-                        features=req.features,
-                        reason=parsed.get("reason", f"Groq fallback citing {ev_ids}"),
-                        rubric_version=f"{req.dimension.value}@{req.rubric_version}",
-                        model=f"groq/{GROQ_MODEL}",
-                    )
-        except Exception:
-            pass
+            _model = load_model_backend(path, os.getenv("SCORER_MODEL_NAME") or None)
+        except Exception as exc:
+            _model_error = f"{type(exc).__name__}: {exc}"
+            log.error("SCORER_MODEL_PATH=%s could not be loaded (%s); serving heuristic baseline", path, exc)
+    return _model
 
+
+def active_model_name() -> str:
+    model = _get_model()
+    return model.name if model is not None else BASELINE_NAME
+
+
+def _messages_for(req: ScoreRequest) -> list[dict[str, str]]:
+    evidence = [(e.evidence_id, e.source, e.quote) for e in req.evidence]
+    return build_messages(req.dimension.value, req.idea_text, evidence, req.features, req.rubric_version)
+
+
+def _abstain(req: ScoreRequest, model: str, reason: str) -> DimensionScore:
     return DimensionScore(
         dimension=req.dimension,
-        score=3.0 if ev_ids else 0.0,
-        confidence=0.65 if ev_ids else 0.0,
-        evidence_ids=ev_ids,
-        features=req.features,
-        reason=f"Hosted fallback score grounded in {ev_ids}." if ev_ids else "No evidence.",
-        rubric_version=f"{req.dimension.value}@{req.rubric_version}",
-        model=f"groq/{GROQ_MODEL}",
-        abstained=not bool(ev_ids),
+        score=0.0,
+        confidence=0.0,
+        evidence_ids=[],
+        features=dict(req.features),
+        reason=reason,
+        rubric_version=rubric_tag(req.dimension.value, req.rubric_version),
+        model=model,
+        abstained=True,
     )
 
 
+def _baseline_raw(req: ScoreRequest) -> str:
+    ev = [e.model_dump(mode="json") for e in req.evidence]
+    out = score_dimension(req.dimension.value, req.idea_text, ev, dict(req.features))
+    return json.dumps(out)
+
+
+def _primary_infer(req: ScoreRequest) -> str:
+    """Raw JSON from the fine-tuned model if loaded, else from the heuristic baseline."""
+    model = _get_model()
+    if model is not None:
+        _metrics["model_served"] += 1
+        return model.generate(_messages_for(req))
+    _metrics["baseline_served"] += 1
+    return _baseline_raw(req)
+
+
+def _extract_json(raw: str) -> dict[str, Any]:
+    text = raw.strip()
+    fence = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", text, re.DOTALL)
+    if fence:
+        text = fence.group(1)
+    elif not text.startswith("{"):
+        brace = re.search(r"\{.*\}", text, re.DOTALL)
+        if brace:
+            text = brace.group(0)
+    data = json.loads(text)
+    if not isinstance(data, dict):
+        raise ValueError("model output is not a JSON object")
+    return data
+
+
+def _to_score(raw: str, req: ScoreRequest, model_name: str) -> DimensionScore:
+    """Schema-validate raw model output; unknown evidence ids are dropped, none left => invalid."""
+    data = _extract_json(raw)
+    valid_ids = {e.evidence_id for e in req.evidence}
+    cited = [str(i) for i in data.get("evidence_ids", []) if str(i) in valid_ids]
+    if not cited:
+        raise ValueError("no valid evidence ids cited")
+    features = dict(req.features)
+    for k, v in (data.get("features") or {}).items():
+        if isinstance(v, float | int | str | bool):
+            features[k] = v
+    return DimensionScore(
+        dimension=req.dimension,
+        score=float(data["score"]),
+        confidence=float(data.get("confidence", 0.5)),
+        evidence_ids=list(dict.fromkeys(cited)),
+        features=features,
+        reason=str(data.get("reason") or "No reason given.")[:500],
+        rubric_version=rubric_tag(req.dimension.value, req.rubric_version),
+        model=model_name,
+    )
+
+
+async def _groq_score(req: ScoreRequest) -> DimensionScore | None:
+    """Hosted fallback with the real rubric anchors in the prompt. None when unavailable/invalid."""
+    api_key = os.getenv("GROQ_API_KEY", "")
+    if not api_key:
+        return None
+    model = os.getenv("GROQ_MODEL", DEFAULT_GROQ_MODEL)
+    body: dict[str, Any] = {
+        "model": model,
+        "messages": _messages_for(req),
+        "temperature": 0.0,
+        "response_format": {"type": "json_object"},
+        "max_completion_tokens": 700,
+    }
+    if model.startswith("openai/gpt-oss"):
+        body["reasoning_effort"] = "low"
+    try:
+        async with httpx.AsyncClient(timeout=20.0) as client:
+            resp = await client.post(GROQ_URL, headers={"Authorization": f"Bearer {api_key}"}, json=body)
+        resp.raise_for_status()
+        return _to_score(resp.json()["choices"][0]["message"]["content"], req, f"groq/{model}")
+    except Exception as exc:
+        _metrics["groq_failures"] += 1
+        log.warning("Groq fallback failed: %s", exc)
+        return None
+
+
+# ----------------------------------------------------------------------------- endpoints
 @app.get("/health")
 def health() -> dict[str, str]:
     return {"status": "ok", "service": "scorer"}
 
 
 @app.get("/ready")
-def ready() -> dict[str, str]:
-    return {"status": "ready"}
+def ready() -> dict[str, Any]:
+    out: dict[str, Any] = {"status": "ready", "model": active_model_name()}
+    if _model_error:
+        out["model_load_error"] = _model_error
+    return out
 
 
 @app.get("/metrics")
@@ -128,19 +194,41 @@ def metrics() -> Response:
         f"ideon_scorer_requests_total {_metrics['scores_served']}",
         f"ideon_scorer_retries_total {_metrics['retries']}",
         f"ideon_scorer_fallbacks_total {_metrics['fallbacks']}",
+        f"ideon_scorer_groq_failures_total {_metrics['groq_failures']}",
+        f"ideon_scorer_abstentions_total {_metrics['abstentions']}",
+        f"ideon_scorer_baseline_served_total {_metrics['baseline_served']}",
+        f"ideon_scorer_model_served_total {_metrics['model_served']}",
+        f'ideon_scorer_model_info{{model="{active_model_name()}"}} 1',
     ]
     return Response(content="\n".join(lines) + "\n", media_type="text/plain; version=0.0.4")
 
 
 @app.post("/score", response_model=DimensionScore)
-async def score_dimension(req: ScoreRequest) -> DimensionScore:
+async def score_dimension_endpoint(req: ScoreRequest) -> DimensionScore:
     _metrics["scores_served"] += 1
-    for attempt in range(2):
-        raw = _local_lora_infer(req)
+    name = active_model_name()
+    if not req.evidence:
+        _metrics["abstentions"] += 1
+        return _abstain(req, name, "No KB evidence provided; abstaining.")
+
+    for attempt in range(2):  # schema-validate, retry once
         try:
-            data: dict[str, Any] = json.loads(raw)
-            return DimensionScore.model_validate(data)
-        except Exception:
+            raw = await asyncio.to_thread(_primary_infer, req)
+            return _to_score(raw, req, name)
+        except Exception as exc:
+            log.warning("scorer output invalid (attempt %d): %s", attempt + 1, exc)
             if attempt == 0:
                 _metrics["retries"] += 1
-    return await _groq_fallback(req)
+
+    _metrics["fallbacks"] += 1
+    hosted = await _groq_score(req)
+    if hosted is not None:
+        return hosted
+    # Hosted fallback unavailable: be honest and answer from the heuristic baseline (never a fake Groq score).
+    try:
+        result = _to_score(_baseline_raw(req), req, BASELINE_NAME)
+        result.reason = f"{result.reason} (model output invalid; hosted fallback unavailable)"
+        return result
+    except Exception:
+        _metrics["abstentions"] += 1
+        return _abstain(req, BASELINE_NAME, "Model and fallbacks produced no valid evidence-grounded score.")
