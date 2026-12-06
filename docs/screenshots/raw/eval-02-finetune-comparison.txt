@@ -1,0 +1,11 @@
+Rendered from docs/finetune-evaluation.md (values from eval/results/finetune_comparison.json)
+Test set: 33 rows / 9 ideas. Labels are Groq drafts, NOT human-checked.
+
+                                    Base (Qwen2.5-1.5B-Instruct)  Fine-tuned (+ LoRA)  Hosted (Groq gpt-oss-120b)
+----------------------------------  ----------------------------  -------------------  --------------------------
+Rows scored                         33                            33                   not measured              
+Score error, MAE (lower is better)  1.86                          1.80                 not measured              
+Scores within 1 point               33%                           39%                  not measured              
+Valid JSON                          97%                           100%                 not measured              
+Cites real evidence ids             30%                           100%                 not measured              
+Average latency                     4.5 s                         5.5 s                not measured              

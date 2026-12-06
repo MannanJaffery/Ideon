@@ -3,7 +3,7 @@
 Source of truth: `eval/results/finetune_comparison.json`. Test set: 33 rows from 9 ideas. **Labels are Groq drafts and were
 not human-checked** (`label_quality: groq_draft_NOT_human_checked`). Local models ran on a Kaggle T4 (fp16); the LoRA
 adapter was trained on a Colab T4 (`jobs/finetune/train_run.json`: 124 rows, 3 epochs, rank 16, lr 2e-4, 141.5 s,
-training loss 0.98 -> 0.45).
+logged loss 0.98 at step 5 to 0.45 at step 20, mean training loss 0.65).
 
 | | Base (Qwen2.5-1.5B-Instruct) | Fine-tuned (+ LoRA) | Hosted (Groq gpt-oss-120b) |
 |---|---|---|---|

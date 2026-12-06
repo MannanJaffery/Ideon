@@ -1,0 +1,17 @@
+NAME                             READY   STATUS      RESTARTS        AGE     IP            NODE                    NOMINATED NODE   READINESS GATES
+agentops-79d659d8dd-b4lbh        1/1     Running     0               7h39m   10.244.0.21   desktop-control-plane   <none>           <none>
+agents-764757bc6-jnkh5           1/1     Running     0               7h39m   10.244.0.12   desktop-control-plane   <none>           <none>
+gateway-7bd88c7cdf-b2h7l         1/1     Running     3 (7h38m ago)   7h39m   10.244.0.14   desktop-control-plane   <none>           <none>
+gateway-7bd88c7cdf-mwvfk         1/1     Running     3 (7h38m ago)   7h39m   10.244.0.15   desktop-control-plane   <none>           <none>
+kb-66b7d64ddc-w44lq              1/1     Running     0               7h39m   10.244.0.20   desktop-control-plane   <none>           <none>
+orchestrator-78f5f67fb8-4sjq5    1/1     Running     0               7h39m   10.244.0.23   desktop-control-plane   <none>           <none>
+postgres-0                       1/1     Running     0               7h39m   10.244.0.22   desktop-control-plane   <none>           <none>
+qdrant-0                         1/1     Running     0               7h39m   10.244.0.18   desktop-control-plane   <none>           <none>
+redis-c7dd8f587-cgfld            1/1     Running     0               7h39m   10.244.0.6    desktop-control-plane   <none>           <none>
+scorer-5868d854d7-7qpvk          1/1     Running     0               7h39m   10.244.0.11   desktop-control-plane   <none>           <none>
+scout-github-yc-29941950-gzz9r   0/1     Completed   0               123m    10.244.0.26   desktop-control-plane   <none>           <none>
+scout-hn-29941920-cz5vf          0/1     Completed   0               153m    10.244.0.25   desktop-control-plane   <none>           <none>
+scouts-697946846f-f8kvf          1/1     Running     0               7h39m   10.244.0.13   desktop-control-plane   <none>           <none>
+tool-layer-5dfdb56c9b-ln4fq      1/1     Running     0               7h39m   10.244.0.9    desktop-control-plane   <none>           <none>
+ui-57b5f44b7c-crs5h              1/1     Running     0               7h39m   10.244.0.16   desktop-control-plane   <none>           <none>
+verdict-f8bd96b9-gqgc7           1/1     Running     0               7h39m   10.244.0.5    desktop-control-plane   <none>           <none>
