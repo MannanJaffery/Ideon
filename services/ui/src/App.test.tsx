@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import App from "./App";
+import { SystemMonitor } from "./components/SystemMonitor";
 import { VerdictCard } from "./components/VerdictCard";
 import type { VerdictResult } from "./api";
 
@@ -38,11 +39,11 @@ const SAMPLE_VERDICT: VerdictResult = {
   sensitivity: { runs: 14, flipped: 3 },
 };
 
-describe("Ideon UI Components", () => {
-  it("renders App navigation tabs and profile form", () => {
+describe("Ideon Professional UI Components", () => {
+  it("renders App navigation tabs and Profile form", () => {
     render(<App />);
     expect(screen.getByText("Ideon")).toBeInTheDocument();
-    fireEvent.click(screen.getByText("PROFILE"));
+    fireEvent.click(screen.getByText("Profile"));
     expect(screen.getByText("Student Profile")).toBeInTheDocument();
   });
 
@@ -60,7 +61,7 @@ describe("Ideon UI Components", () => {
     expect(onWhatIf).toHaveBeenCalledTimes(1);
   });
 
-  it("renders INSUFFICIENT_EVIDENCE explanation without guessing", () => {
+  it("renders INSUFFICIENT_EVIDENCE alert without guessing", () => {
     render(
       <VerdictCard
         verdict={{
@@ -74,5 +75,34 @@ describe("Ideon UI Components", () => {
       />
     );
     expect(screen.getByRole("alert")).toHaveTextContent("Insufficient Evidence:");
+  });
+
+  it("renders SystemMonitor with live service health matrix", () => {
+    render(
+      <SystemMonitor
+        systemStatus={{
+          services: [
+            { name: "gateway", status: "ok", latency_ms: 2 },
+            { name: "verdict", status: "ok", latency_ms: 4 },
+          ],
+          cache_hits: 5,
+          cache_misses: 2,
+        }}
+        kbData={{ stats: { total_cards: 120, total_chunks: 300, by_source: { hackernews: 80, github: 40 } }, niches: [] }}
+        agentOps={{
+          total_runs: 4,
+          total_steps: 16,
+          cost_per_verdict_usd: 0.0014,
+          avg_latency_ms: 45,
+          cache_hit_rate: 0.25,
+          errors: 0,
+          agent_avg_latency_ms: { kb_retriever: 22, verdict_engine: 5 },
+        }}
+        onRefresh={async () => {}}
+      />
+    );
+    expect(screen.getByText("Live System & AgenticOps Telemetry")).toBeInTheDocument();
+    expect(screen.getByText("gateway")).toBeInTheDocument();
+    expect(screen.getByText("verdict")).toBeInTheDocument();
   });
 });

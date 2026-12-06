@@ -2,24 +2,30 @@
 
 from __future__ import annotations
 
-import asyncio
 import os
 from typing import Any
 
-import httpx
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Response
 from ideon_schemas import (
     ClaimCheckItem,
     ClaimCheckRequest,
     ClaimCheckResponse,
     DimensionName,
-    DimensionScore,
     EvidenceItem,
     StudentProfile,
 )
 from pydantic import BaseModel, Field
 
-from .critic import check_input_rail, verify_claims
+from . import llm
+from .contracts import GapRequest, IdeateRequest, ResolveRequest, SkepticRequest
+from .critic import verify_claims_async
+from .debate import resolve_round, run_debate
+from .estimator import run_estimator
+from .generators import run_gap_analyst, run_ideator, run_skeptic
+from .llm import UsageMeter
+from .rails import RAIL_STATS, check_input_rail, run_rail, sanitize_untrusted
+from .risk import scan
+from .scoring import score_all
 
 SCORER_URL = os.getenv("SCORER_URL", "http://scorer:8005")
 MAX_DEBATE_ROUNDS = 3
@@ -38,7 +44,9 @@ class ScoreAllRequest(BaseModel):
     idea_text: str
     profile: StudentProfile
     evidence: list[EvidenceItem]
-    estimated_hours: float = 80.0
+    estimated_hours: float = Field(default=80.0, gt=0, le=10000)
+    niches: list[dict[str, Any]] | None = None
+    dimensions: list[DimensionName] | None = None
 
 
 class CheckWithPoolRequest(BaseModel):
@@ -57,122 +65,112 @@ def ready() -> dict[str, str]:
 
 
 @app.post("/check", response_model=ClaimCheckResponse)
-def post_check(req: CheckWithPoolRequest) -> ClaimCheckResponse:
-    return verify_claims(ClaimCheckRequest(claims=req.claims), req.evidence)
+async def post_check(req: CheckWithPoolRequest) -> ClaimCheckResponse:
+    """M12 quote-level claim verification against the cited evidence (optional LLM judge)."""
+    return await verify_claims_async(ClaimCheckRequest(claims=req.claims), req.evidence)
 
 
-@app.post("/generate")
-def generate_ideas(req: GenerateRequest) -> dict[str, Any]:
-    """M8 bounded debate loop (Ideator -> Gap Analyst -> Skeptic -> Critic, <= 3 rounds)."""
-    ok, err = check_input_rail(req.niche_wish or "general")
+class RailRequest(BaseModel):
+    texts: dict[str, str] = Field(default_factory=dict)
+    lists: dict[str, list[str]] = Field(default_factory=dict)
+
+
+@app.post("/rail")
+def post_rail(req: RailRequest) -> dict[str, Any]:
+    """Input guardrail for user-authored text and profile lists (blocks injections, strips controls)."""
+    return run_rail(req.texts, req.lists)
+
+
+def _guard(text: str, label: str) -> None:
+    ok, err = check_input_rail(text)
     if not ok:
-        raise HTTPException(status_code=400, detail=err)
-
-    ev_ids = [e.evidence_id for e in req.evidence[:4]]
-    top_niche = req.niches[0]["name"] if req.niches else (req.niche_wish or "devtools")
-    skills_str = ", ".join(req.profile.skills[:3]) or "python"
-
-    candidates: list[dict[str, Any]] = [
-        {
-            "idea_id": f"gen_{i}",
-            "title": f"{top_niche.title()} Copilot #{i} ({skills_str})",
-            "text": (
-                f"Build a focused {top_niche} tool using {skills_str} addressing gaps in "
-                f"{req.evidence[0].quote[:80] if req.evidence else 'developer workflows'}."
-            ),
-            "evidence_ids": ev_ids[:2],
-            "estimated_hours": min(req.profile.total_available_hours * 0.75, 60.0 + i * 25.0),
-        }
-        for i in range(1, 4)
-    ]
-
-    debate_log: list[dict[str, Any]] = []
-    survivors: list[dict[str, Any]] = []
-    for round_num in range(1, min(MAX_DEBATE_ROUNDS, 2) + 1):
-        for cand in candidates:
-            if not cand["evidence_ids"]:
-                debate_log.append(
-                    {"round": round_num, "idea_id": cand["idea_id"], "status": "dropped_no_evidence"}
-                )
-                continue
-            if cand["estimated_hours"] > req.profile.total_available_hours:
-                debate_log.append(
-                    {"round": round_num, "idea_id": cand["idea_id"], "status": "dropped_by_skeptic_hours"}
-                )
-                continue
-            if cand not in survivors:
-                survivors.append(cand)
-                debate_log.append(
-                    {"round": round_num, "idea_id": cand["idea_id"], "status": "survived_critic"}
-                )
-
-    return {"ideas": survivors, "debate_rounds": min(MAX_DEBATE_ROUNDS, 2), "debate_log": debate_log}
+        raise HTTPException(status_code=400, detail=f"{label}: {err}")
 
 
-async def _score_one(
-    client: httpx.AsyncClient,
-    dim: DimensionName,
-    req: ScoreAllRequest,
-    features: dict[str, float | int | str | bool],
-) -> DimensionScore:
-    payload = {
-        "dimension": dim.value,
-        "rubric_version": "v3",
-        "idea_text": req.idea_text,
-        "evidence": [e.model_dump(mode="json") for e in req.evidence],
-        "features": features,
-    }
-    try:
-        resp = await client.post(f"{SCORER_URL}/score", json=payload, timeout=10.0)
-        if resp.status_code == 200:
-            ds = DimensionScore.model_validate(resp.json())
-            if not ds.evidence_ids:
-                ds.abstained = True
-                ds.confidence = 0.0
-            return ds
-    except Exception:
-        pass
+@app.post("/ideate")
+async def ideate(req: IdeateRequest) -> dict[str, Any]:
+    """Ideator agent (LLM, or a clearly-marked deterministic ``ideator-offline`` fallback)."""
+    if req.niche_wish.strip():
+        _guard(req.niche_wish, "niche_wish")
+    ideas, call = await run_ideator(
+        req.profile, req.niche_wish, req.niches, req.evidence, count=req.count, revise=req.revise or None
+    )
+    meter = UsageMeter([call])
+    return {"ideas": [i.model_dump() for i in ideas], "calls": [call.to_dict()], "usage": meter.usage()}
 
-    ev_ids = [e.evidence_id for e in req.evidence[:2]]
-    if not ev_ids:
-        return DimensionScore(
-            dimension=dim,
-            score=0.0,
-            confidence=0.0,
-            evidence_ids=[],
-            features=features,
-            reason="Abstaining: no KB evidence IDs available.",
-            rubric_version=f"{dim.value}@v3",
-            model="local-fallback",
-            abstained=True,
-        )
-    score_val = 3.5
-    if dim == DimensionName.FEASIBILITY:
-        ratio = req.estimated_hours / max(1.0, req.profile.total_available_hours)
-        score_val = 4.5 if ratio <= 0.7 else (3.0 if ratio <= 1.0 else 1.5)
-    return DimensionScore(
-        dimension=dim,
-        score=score_val,
-        confidence=0.75,
-        evidence_ids=ev_ids,
-        features=features,
-        reason=f"Scored {dim.value} using {len(ev_ids)} KB citations.",
-        rubric_version=f"{dim.value}@v3",
-        model="scorer-lora@v2",
+
+@app.post("/gap")
+async def gap_analysis(req: GapRequest) -> dict[str, Any]:
+    analyses, call = await run_gap_analyst(req.candidates, req.evidence)
+    return {"analyses": analyses, "calls": [call.to_dict()], "usage": UsageMeter([call]).usage()}
+
+
+@app.post("/skeptic")
+async def skeptic(req: SkepticRequest) -> dict[str, Any]:
+    objections, call = await run_skeptic(req.candidates, req.gaps, req.evidence, req.profile)
+    return {"objections": objections, "calls": [call.to_dict()], "usage": UsageMeter([call]).usage()}
+
+
+@app.post("/resolve")
+def resolve(req: ResolveRequest) -> dict[str, Any]:
+    """Critic-check the Skeptic's objections and decide which ideas survive, are revised or dropped."""
+    return resolve_round(
+        req.candidates,
+        req.objections,
+        req.evidence,
+        req.profile,
+        round_num=req.round,
+        max_rounds=req.max_rounds,
     )
 
 
-@app.post("/score-all", response_model=list[DimensionScore])
-async def score_all_dimensions(req: ScoreAllRequest) -> list[DimensionScore]:
-    """M9: Run all dimension scorers in parallel with computed KB features."""
-    n_sources = len({e.card_id for e in req.evidence})
-    n_platforms = len({e.source for e in req.evidence})
-    hours_ratio = round(req.estimated_hours / max(1.0, req.profile.total_available_hours), 2)
-    features: dict[str, float | int | str | bool] = {
-        "n_sources": n_sources,
-        "n_platforms": n_platforms,
-        "hours_ratio": hours_ratio,
-    }
-    async with httpx.AsyncClient() as client:
-        tasks = [_score_one(client, dim, req, features) for dim in DimensionName]
-        return list(await asyncio.gather(*tasks))
+@app.post("/generate")
+async def generate_ideas(req: GenerateRequest) -> dict[str, Any]:
+    """Whole bounded debate in one call (Ideator -> Gap -> Skeptic -> Critic, <= 3 rounds)."""
+    if req.niche_wish.strip():
+        _guard(req.niche_wish, "niche_wish")
+    return await run_debate(req.profile, req.niche_wish, req.niches, req.evidence, UsageMeter())
+
+
+@app.get("/metrics")
+def metrics() -> Response:
+    lines = [f"ideon_agents_{name}_total {value}" for name, value in sorted(llm.STATS.items())]
+    lines.append(f"ideon_agents_blocked_injections_total {RAIL_STATS['blocked_injections']}")
+    return Response(content="\n".join(lines) + "\n", media_type="text/plain; version=0.0.4")
+
+
+class EstimateRequest(BaseModel):
+    idea_text: str = Field(..., min_length=5, max_length=8000)
+    profile: StudentProfile
+    scope_factor: float = Field(default=1.0, gt=0, le=2.0)
+
+
+@app.post("/estimate")
+async def estimate_hours(req: EstimateRequest) -> dict[str, Any]:
+    """Build-hours estimate: LLM with rubric + sanity bounds, or the marked heuristic fallback."""
+    _guard(req.idea_text, "idea_text")
+    estimate, call = await run_estimator(req.idea_text, req.profile, req.scope_factor)
+    return {"estimate": estimate, "calls": [call.to_dict()], "usage": UsageMeter([call]).usage()}
+
+
+class RiskRequest(BaseModel):
+    idea_text: str = Field(..., min_length=5, max_length=8000)
+    evidence: list[EvidenceItem] = Field(default_factory=list)
+
+
+@app.post("/risk")
+def risk_scan(req: RiskRequest) -> dict[str, Any]:
+    """Risk blocker and duplicate-product detection from retrieved evidence (feeds the M11 gates)."""
+    _guard(req.idea_text, "idea_text")
+    evidence = [e.model_copy(update={"quote": sanitize_untrusted(e.quote)[0]}) for e in req.evidence]
+    return scan(req.idea_text, evidence)
+
+
+@app.post("/score-all")
+async def score_all_dimensions(req: ScoreAllRequest) -> dict[str, Any]:
+    """M9: five scorer groups in parallel with features computed from evidence, niches and the profile."""
+    _guard(req.idea_text, "idea_text")
+    evidence = [e.model_copy(update={"quote": sanitize_untrusted(e.quote)[0]}) for e in req.evidence]
+    return await score_all(
+        req.idea_text, req.profile, evidence, req.estimated_hours, req.niches, req.dimensions
+    )
