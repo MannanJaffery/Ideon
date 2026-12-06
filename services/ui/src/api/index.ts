@@ -67,7 +67,7 @@ export const api = {
   challenge: (id: string, claim_text: string, dimension: string) =>
     request<ChallengeResult>(`/ideas/${enc(id)}/challenge`, { method: "POST", body: { claim_text, dimension } }),
   whatIf: (id: string, p: { change: string; dimension?: string | null; delta: number }) =>
-    request<{ verdict: Verdict }>(`/ideas/${enc(id)}/whatif`, {
+    request<{ verdict: Verdict; note?: string | null; requested_delta?: number; achieved_delta?: number }>(`/ideas/${enc(id)}/whatif`, {
       method: "POST",
       body: { change: p.change, dimension: p.dimension ?? undefined, delta: p.delta },
     }),

@@ -79,6 +79,7 @@ async def rail_check(
     )
 
 
+_VERDICT_ORDER = {"GO": 0, "PIVOT": 1, "INSUFFICIENT_EVIDENCE": 2, "NO-GO": 3}
 _TERM = re.compile(r"[a-z0-9][a-z0-9+#]{3,}")
 
 
@@ -795,7 +796,13 @@ async def discover_workflow(eng: Engine, run: RunState) -> None:
                 "verdict": {k: v for k, v in result.items() if k in _VERDICT_KEYS},
             }
         )
-    ranked.sort(key=lambda item: float(item["verdict"]["score"]), reverse=True)
+    # Best verdict first (a gate-failed NO-GO can carry a high weighted score), then by score.
+    ranked.sort(
+        key=lambda item: (
+            _VERDICT_ORDER.get(str(item["verdict"].get("verdict")), 9),
+            -float(item["verdict"]["score"]),
+        )
+    )
 
     run.result = {"niches": niches[:3], "ideas": ranked, "debate_log": ideation["debate_log"]}
     eng.emit(run, "result", f"Discover ranked {len(ranked)} ideas", payload={"ideas": len(ranked)})

@@ -192,6 +192,20 @@ async def test_discover_ranks_ideas_and_persists_each_as_generated(engine: Engin
     assert run.result["niches"][0]["name"] == "devtools"
 
 
+def test_discover_ranking_puts_better_verdicts_before_higher_scores() -> None:
+    from services.orchestrator.src.pipeline import _VERDICT_ORDER
+
+    items = [
+        {"verdict": {"verdict": "NO-GO", "score": 70.5}},
+        {"verdict": {"verdict": "PIVOT", "score": 63.5}},
+        {"verdict": {"verdict": "GO", "score": 71.0}},
+        {"verdict": {"verdict": "PIVOT", "score": 66.0}},
+    ]
+    items.sort(key=lambda i: (_VERDICT_ORDER.get(i["verdict"]["verdict"], 9), -i["verdict"]["score"]))
+    assert [i["verdict"]["verdict"] for i in items] == ["GO", "PIVOT", "PIVOT", "NO-GO"]
+    assert [i["verdict"]["score"] for i in items][1:3] == [66.0, 63.5]
+
+
 async def test_scorer_failures_surface_as_error_events_and_traces(engine: Engine, world: World) -> None:
     abstained = [
         {**s, "abstained": True, "confidence": 0.0, "score": 0.0, "evidence_ids": []} for s in world.scores

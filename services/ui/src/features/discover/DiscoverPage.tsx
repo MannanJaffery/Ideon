@@ -150,8 +150,17 @@ export function IdeaResultCard({ idea, rank }: { idea: DiscoverIdea; rank: numbe
   );
 }
 
+const VERDICT_ORDER: Record<string, number> = { GO: 0, PIVOT: 1, INSUFFICIENT_EVIDENCE: 2, "NO-GO": 3 };
+
 export function DiscoverResults({ result }: { result: DiscoverResult }) {
-  const ideas = React.useMemo(() => [...result.ideas].sort((a, b) => b.verdict.score - a.verdict.score), [result.ideas]);
+  // Best verdict first (a gate-failed NO-GO can carry a high weighted score), then by score.
+  const ideas = React.useMemo(
+    () =>
+      [...result.ideas].sort(
+        (a, b) => (VERDICT_ORDER[a.verdict.verdict] ?? 9) - (VERDICT_ORDER[b.verdict.verdict] ?? 9) || b.verdict.score - a.verdict.score,
+      ),
+    [result.ideas],
+  );
   return (
     <div className="space-y-6" data-testid="discover-results">
       {result.niches?.length > 0 && (

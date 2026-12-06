@@ -142,7 +142,14 @@ export function VerdictWorkspace({ initial, ideaId: ideaIdProp, title, evidence 
     try {
       const r = await api.whatIf(ideaId as string, { change: p.change, dimension: p.dimension, delta: p.delta });
       addVerdict(r.verdict);
-      toast.success(`Applied. Created v${r.verdict.version}`, { description: `${r.verdict.verdict}, score ${r.verdict.score.toFixed(1)}` });
+      const outcome = `${r.verdict.verdict}, score ${r.verdict.score.toFixed(1)}`;
+      if (r.note) {
+        // The engine re-scored honestly and the dimension did not move: say why instead of implying success.
+        toast.warning(`Created v${r.verdict.version}, but the score did not move`, { description: `${r.note} (${outcome})`, duration: 12000 });
+      } else {
+        const moved = r.achieved_delta != null ? ` (${r.achieved_delta > 0 ? "+" : ""}${r.achieved_delta.toFixed(1)} on this dimension)` : "";
+        toast.success(`Applied. Created v${r.verdict.version}${moved}`, { description: outcome });
+      }
     } catch (e) {
       toast.error("Could not apply that change", { description: errorMessage(e) });
     } finally {
