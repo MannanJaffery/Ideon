@@ -102,4 +102,4 @@ jobs:
         with:
           kubeconform: "0.6.7"
       - name: Validate every manifest (secrets template and eval Job included)
-        run: kubeconform -summary -strict -ignore-missing-schemas -r k8s/
+        run: kubeconform -summary -strict -ignore-missing-schemas k8s/
