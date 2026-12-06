@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # Evaluation image: runs the regression gate (scripts/eval_gate.py) and the retrieval + behaviour suites.
 # Exits non-zero when retrieval Recall@5 or verdict accuracy / false-GO regress against eval/results.
-FROM python:3.12.8-slim-bookworm
+FROM python:3.12-slim-bookworm
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PIP_NO_CACHE_DIR=1
 RUN useradd --system --uid 10001 --create-home --shell /usr/sbin/nologin app
 WORKDIR /app

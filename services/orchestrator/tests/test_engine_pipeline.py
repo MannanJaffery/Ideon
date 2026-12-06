@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
@@ -195,7 +196,7 @@ async def test_discover_ranks_ideas_and_persists_each_as_generated(engine: Engin
 def test_discover_ranking_puts_better_verdicts_before_higher_scores() -> None:
     from services.orchestrator.src.pipeline import _VERDICT_ORDER
 
-    items = [
+    items: list[dict[str, dict[str, Any]]] = [
         {"verdict": {"verdict": "NO-GO", "score": 70.5}},
         {"verdict": {"verdict": "PIVOT", "score": 63.5}},
         {"verdict": {"verdict": "GO", "score": 71.0}},

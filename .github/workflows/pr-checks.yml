@@ -29,7 +29,7 @@ jobs:
         run: pip install ./schemas
       - name: Lint (notebooks are not linted)
         run: ruff check schemas services jobs eval scripts --exclude notebooks
-      - name: Type-check (tool-layer is excluded: mypy cannot take a hyphenated package directory)
+      - name: "Type-check (tool-layer is excluded; mypy cannot take a hyphenated package directory)"
         run: >
           mypy schemas/ideon_schemas jobs eval
           services/verdict/src services/gateway/src services/scouts/src services/kb/src
@@ -102,4 +102,4 @@ jobs:
         with:
           kubeconform: "0.6.7"
       - name: Validate every manifest (secrets template and eval Job included)
-        run: kubeconform -summary -strict -ignore-missing-schemas -r k8s/
+        run: kubeconform -summary -strict -ignore-missing-schemas k8s/
