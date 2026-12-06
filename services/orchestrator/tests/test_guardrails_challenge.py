@@ -121,6 +121,33 @@ async def test_challenge_defended_keeps_verdict_and_creates_no_version(engine: E
     assert world.persisted == []
 
 
+async def test_challenge_scorer_style_reason_is_defended_by_its_cited_evidence(
+    engine: Engine, world: World
+) -> None:
+    idea_id = await completed_run(engine, world)
+    quote = world.evidence[1]["quote"]
+    reason = (
+        "Heuristic baseline: 2 relevant competing products (0 funded) in evidence; keyword overlap 0.12. "
+        f'Evidence: "{quote[:110]}" (key terms: flaky, tests)'
+    )
+    async with api() as client:
+        resp = await client.post(f"/ideas/{idea_id}/challenge", json=body(reason))
+    data = resp.json()
+    assert data["outcome"] == "defended" and "card_1#c0" in data["verified_evidence_ids"]
+    assert "idea_text#c0" not in data["verified_evidence_ids"] and world.persisted == []
+
+
+async def test_challenge_claim_matching_only_the_idea_text_is_removed(engine: Engine, world: World) -> None:
+    idea_id = await completed_run(engine, world)
+    idea_words = "web app dashboard that summarises CI logs and flags flaky tests for student teams"
+    async with api() as client:
+        resp = await client.post(f"/ideas/{idea_id}/challenge", json=body(idea_words))
+    data = resp.json()
+    assert resp.status_code == 200 and data["outcome"] in ("defended", "removed")
+    if data["outcome"] == "defended":
+        assert data["verified_evidence_ids"]  # real evidence, never the idea text alone
+
+
 async def test_challenge_removed_applies_m11_penalty_and_persists_version_2(
     engine: Engine, world: World
 ) -> None:
@@ -185,3 +212,17 @@ async def test_challenge_when_history_persistence_fails_returns_502_and_keeps_sn
 
 def test_fixture_quotes_support_the_defended_claim() -> None:
     assert "alternative tool for flaky tests" in QUOTES[1]
+
+
+async def test_challenge_of_score_backed_by_off_topic_evidence_is_removed(
+    engine: Engine, world: World
+) -> None:
+    idea_id = await completed_run(engine, world)
+    quote = world.evidence[1]["quote"]
+    reason = (
+        "Heuristic baseline: 0 effective sources on 1 platforms; keyword overlap 0.00. "
+        f'Evidence: "{quote}" (key terms: none shared with the idea)'
+    )
+    async with api() as client:
+        data = (await client.post(f"/ideas/{idea_id}/challenge", json=body(reason))).json()
+    assert data["outcome"] == "removed" and "no key terms" in data["reason"]

@@ -15,7 +15,6 @@ import sys
 import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import cast
 
 DEFAULT_DATA = Path(__file__).resolve().parent / "data" / "train.jsonl"
 CONFIG_PATH = Path(__file__).resolve().parent / "train_config.json"
@@ -78,7 +77,7 @@ def main(argv: list[str] | None = None) -> int:
         [
             {
                 "text": tokenizer.apply_chat_template(
-                    cast(list[dict[str, str]], r["messages"]),
+                    r["messages"],  # type: ignore[arg-type]
                     tokenize=False,
                     add_generation_prompt=False,
                 )

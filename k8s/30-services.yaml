@@ -1,0 +1,534 @@
+# Resource requests/limits: requests ~ measured steady-state usage (`docker stats` on the compose stack after real Validate/Discover runs: kb 336Mi, qdrant 320Mi, gateway 73Mi, orchestrator 79Mi, others 6-42Mi), limits = 2-3x headroom. Re-measure with `kubectl top pods -n idea-validator` on the cluster.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: verdict
+  namespace: idea-validator
+  labels: {app: verdict, app.kubernetes.io/part-of: ideon}
+spec:
+  replicas: 1
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxUnavailable: 0, maxSurge: 1}
+  selector:
+    matchLabels: {app: verdict}
+  template:
+    metadata:
+      labels: {app: verdict, app.kubernetes.io/part-of: ideon}
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: verdict
+          image: ideon/ideon-verdict:dev
+          imagePullPolicy: IfNotPresent
+          ports: [{containerPort: 8006}]
+          envFrom:
+            - configMapRef: {name: verdict-config}
+          readinessProbe:
+            httpGet: {path: /ready, port: 8006}
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            failureThreshold: 6
+          livenessProbe:
+            httpGet: {path: /health, port: 8006}
+            initialDelaySeconds: 20
+            periodSeconds: 10
+          resources:
+            requests: {cpu: 25m, memory: 48Mi}
+            limits: {cpu: 250m, memory: 128Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: verdict, namespace: idea-validator}
+spec:
+  selector: {app: verdict}
+  ports: [{port: 8006, targetPort: 8006}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tool-layer
+  namespace: idea-validator
+  labels: {app: tool-layer, app.kubernetes.io/part-of: ideon}
+spec:
+  replicas: 1
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxUnavailable: 0, maxSurge: 1}
+  selector:
+    matchLabels: {app: tool-layer}
+  template:
+    metadata:
+      labels: {app: tool-layer, app.kubernetes.io/part-of: ideon}
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: tool-layer
+          image: ideon/ideon-tool-layer:dev
+          imagePullPolicy: IfNotPresent
+          ports: [{containerPort: 8002}]
+          envFrom:
+            - configMapRef: {name: ideon-config}
+          readinessProbe:
+            httpGet: {path: /ready, port: 8002}
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            failureThreshold: 6
+          livenessProbe:
+            httpGet: {path: /health, port: 8002}
+            initialDelaySeconds: 20
+            periodSeconds: 10
+          resources:
+            requests: {cpu: 25m, memory: 48Mi}
+            limits: {cpu: 250m, memory: 128Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: tool-layer, namespace: idea-validator}
+spec:
+  selector: {app: tool-layer}
+  ports: [{port: 8002, targetPort: 8002}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kb
+  namespace: idea-validator
+  labels: {app: kb, app.kubernetes.io/part-of: ideon}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: kb}
+  template:
+    metadata:
+      labels: {app: kb, app.kubernetes.io/part-of: ideon}
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: kb
+          image: ideon/ideon-kb:dev
+          imagePullPolicy: IfNotPresent
+          ports: [{containerPort: 8003}]
+          envFrom:
+            - configMapRef: {name: ideon-config}
+          readinessProbe:
+            httpGet: {path: /ready, port: 8003}
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            failureThreshold: 6
+          livenessProbe:
+            httpGet: {path: /health, port: 8003}
+            initialDelaySeconds: 20
+            periodSeconds: 10
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {cpu: 500m, memory: 768Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          volumeMounts: [{name: data, mountPath: /data}]
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: kb-data}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: kb, namespace: idea-validator}
+spec:
+  selector: {app: kb}
+  ports: [{port: 8003, targetPort: 8003}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: scorer
+  namespace: idea-validator
+  labels: {app: scorer, app.kubernetes.io/part-of: ideon}
+spec:
+  replicas: 1
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxUnavailable: 0, maxSurge: 1}
+  selector:
+    matchLabels: {app: scorer}
+  template:
+    metadata:
+      labels: {app: scorer, app.kubernetes.io/part-of: ideon}
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: scorer
+          image: ideon/ideon-scorer:dev
+          imagePullPolicy: IfNotPresent
+          ports: [{containerPort: 8005}]
+          envFrom:
+            - configMapRef: {name: ideon-config}
+            - secretRef: {name: ideon-secrets}
+          readinessProbe:
+            httpGet: {path: /ready, port: 8005}
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            failureThreshold: 6
+          livenessProbe:
+            httpGet: {path: /health, port: 8005}
+            initialDelaySeconds: 20
+            periodSeconds: 10
+          resources:
+            requests: {cpu: 25m, memory: 48Mi}
+            limits: {cpu: 250m, memory: 192Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: scorer, namespace: idea-validator}
+spec:
+  selector: {app: scorer}
+  ports: [{port: 8005, targetPort: 8005}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agents
+  namespace: idea-validator
+  labels: {app: agents, app.kubernetes.io/part-of: ideon}
+spec:
+  replicas: 1
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxUnavailable: 0, maxSurge: 1}
+  selector:
+    matchLabels: {app: agents}
+  template:
+    metadata:
+      labels: {app: agents, app.kubernetes.io/part-of: ideon}
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: agents
+          image: ideon/ideon-agents:dev
+          imagePullPolicy: IfNotPresent
+          ports: [{containerPort: 8004}]
+          envFrom:
+            - configMapRef: {name: ideon-config}
+            - secretRef: {name: ideon-secrets}
+          readinessProbe:
+            httpGet: {path: /ready, port: 8004}
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            failureThreshold: 6
+          livenessProbe:
+            httpGet: {path: /health, port: 8004}
+            initialDelaySeconds: 20
+            periodSeconds: 10
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {cpu: 500m, memory: 192Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: agents, namespace: idea-validator}
+spec:
+  selector: {app: agents}
+  ports: [{port: 8004, targetPort: 8004}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agentops
+  namespace: idea-validator
+  labels: {app: agentops, app.kubernetes.io/part-of: ideon}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: agentops}
+  template:
+    metadata:
+      labels: {app: agentops, app.kubernetes.io/part-of: ideon}
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: agentops
+          image: ideon/ideon-agentops:dev
+          imagePullPolicy: IfNotPresent
+          ports: [{containerPort: 8007}]
+          envFrom:
+            - configMapRef: {name: ideon-config}
+          readinessProbe:
+            httpGet: {path: /ready, port: 8007}
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            failureThreshold: 6
+          livenessProbe:
+            httpGet: {path: /health, port: 8007}
+            initialDelaySeconds: 20
+            periodSeconds: 10
+          resources:
+            requests: {cpu: 25m, memory: 48Mi}
+            limits: {cpu: 250m, memory: 128Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          volumeMounts: [{name: data, mountPath: /var/lib/ideon/traces}]
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: agentops-traces}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: agentops, namespace: idea-validator}
+spec:
+  selector: {app: agentops}
+  ports: [{port: 8007, targetPort: 8007}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: scouts
+  namespace: idea-validator
+  labels: {app: scouts, app.kubernetes.io/part-of: ideon}
+spec:
+  replicas: 1
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxUnavailable: 0, maxSurge: 1}
+  selector:
+    matchLabels: {app: scouts}
+  template:
+    metadata:
+      labels: {app: scouts, app.kubernetes.io/part-of: ideon}
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: scouts
+          image: ideon/ideon-scouts:dev
+          imagePullPolicy: IfNotPresent
+          ports: [{containerPort: 8008}]
+          envFrom:
+            - configMapRef: {name: ideon-config}
+            - secretRef: {name: ideon-secrets}
+          readinessProbe:
+            httpGet: {path: /ready, port: 8008}
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            failureThreshold: 6
+          livenessProbe:
+            httpGet: {path: /health, port: 8008}
+            initialDelaySeconds: 20
+            periodSeconds: 10
+          resources:
+            requests: {cpu: 25m, memory: 48Mi}
+            limits: {cpu: 250m, memory: 192Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: scouts, namespace: idea-validator}
+spec:
+  selector: {app: scouts}
+  ports: [{port: 8008, targetPort: 8008}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: orchestrator
+  namespace: idea-validator
+  labels: {app: orchestrator, app.kubernetes.io/part-of: ideon}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: orchestrator}
+  template:
+    metadata:
+      labels: {app: orchestrator, app.kubernetes.io/part-of: ideon}
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: orchestrator
+          image: ideon/ideon-orchestrator:dev
+          imagePullPolicy: IfNotPresent
+          ports: [{containerPort: 8001}]
+          envFrom:
+            - configMapRef: {name: ideon-config}
+            - secretRef: {name: ideon-secrets}
+          readinessProbe:
+            httpGet: {path: /ready, port: 8001}
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            failureThreshold: 6
+          livenessProbe:
+            httpGet: {path: /health, port: 8001}
+            initialDelaySeconds: 20
+            periodSeconds: 10
+          resources:
+            requests: {cpu: 100m, memory: 96Mi}
+            limits: {cpu: 500m, memory: 256Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          volumeMounts: [{name: data, mountPath: /var/lib/ideon/state}]
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: orchestrator-state}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: orchestrator, namespace: idea-validator}
+spec:
+  selector: {app: orchestrator}
+  ports: [{port: 8001, targetPort: 8001}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gateway
+  namespace: idea-validator
+  labels: {app: gateway, app.kubernetes.io/part-of: ideon}
+spec:
+  replicas: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxUnavailable: 0, maxSurge: 1}
+  selector:
+    matchLabels: {app: gateway}
+  template:
+    metadata:
+      labels: {app: gateway, app.kubernetes.io/part-of: ideon}
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: gateway
+          image: ideon/ideon-gateway:dev
+          imagePullPolicy: IfNotPresent
+          ports: [{containerPort: 8000}]
+          envFrom:
+            - configMapRef: {name: ideon-config}
+            - secretRef: {name: ideon-secrets}
+          env:
+            - name: DATABASE_URL
+              valueFrom: {secretKeyRef: {name: ideon-secrets, key: DATABASE_URL}}
+          readinessProbe:
+            httpGet: {path: /ready, port: 8000}
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            failureThreshold: 6
+          livenessProbe:
+            httpGet: {path: /health, port: 8000}
+            initialDelaySeconds: 20
+            periodSeconds: 10
+          resources:
+            requests: {cpu: 100m, memory: 96Mi}
+            limits: {cpu: 500m, memory: 256Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: gateway, namespace: idea-validator}
+spec:
+  selector: {app: gateway}
+  ports: [{port: 8000, targetPort: 8000}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ui
+  namespace: idea-validator
+  labels: {app: ui, app.kubernetes.io/part-of: ideon}
+spec:
+  replicas: 1
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxUnavailable: 0, maxSurge: 1}
+  selector:
+    matchLabels: {app: ui}
+  template:
+    metadata:
+      labels: {app: ui, app.kubernetes.io/part-of: ideon}
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        fsGroup: 101
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: ui
+          image: ideon/ideon-ui:dev
+          imagePullPolicy: IfNotPresent
+          ports: [{containerPort: 8080}]
+          envFrom:
+            - configMapRef: {name: ideon-config}
+          readinessProbe:
+            httpGet: {path: /healthz, port: 8080}
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            failureThreshold: 6
+          livenessProbe:
+            httpGet: {path: /healthz, port: 8080}
+            initialDelaySeconds: 20
+            periodSeconds: 10
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+            limits: {cpu: 200m, memory: 64Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: ui, namespace: idea-validator}
+spec:
+  selector: {app: ui}
+  ports: [{port: 8080, targetPort: 8080}]

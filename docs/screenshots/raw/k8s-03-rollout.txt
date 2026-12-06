@@ -1,0 +1,23 @@
+== current: localhost:5000/ideon-gateway:05b165518774
+deployment "gateway" successfully rolled out
+== rolling to broken image localhost:does-not-exist
+deployment.apps/gateway image updated
+Waiting for deployment "gateway" rollout to finish: 1 out of 2 new replicas have been updated...
+error: timed out waiting for the condition
+== old pods still serving during failed rollout?
+{"status":"ready"}
+NAME                       READY   STATUS             RESTARTS   AGE
+gateway-6c76c7484-pr2v2    1/1     Running            0          4m57s
+gateway-6c76c7484-rrn7n    1/1     Running            0          4m43s
+gateway-6fb97878c6-m6z47   0/1     ImagePullBackOff   0          48s
+== rolling back
+Warning: resource deployments/gateway was previously managed with 'kubectl apply'. Rolling back will not update the kubectl.kubernetes.io/last-applied-configuration annotation, which may cause unexpected behavior on future 'kubectl apply' operations. Consider using 'kubectl apply' with your previous configuration file instead.
+deployment.apps/gateway rolled back
+deployment "gateway" successfully rolled out
+image after undo: localhost:5000/ideon-gateway:05b165518774
+4         <none>
+7         <none>
+9         <none>
+10        <none>
+
+rollback demo OK

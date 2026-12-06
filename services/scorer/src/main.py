@@ -29,6 +29,7 @@ log = logging.getLogger("scorer")
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 # llama-3.3-70b-versatile is no longer served by Groq; GROQ_MODEL overrides this default.
 DEFAULT_GROQ_MODEL = "openai/gpt-oss-120b"
+FALLBACK_GROQ_MODEL = "openai/gpt-oss-20b"
 
 app = FastAPI(title="Ideon M10 Scoring Model", version="0.2.0")
 _metrics = {
@@ -39,6 +40,8 @@ _metrics = {
     "abstentions": 0,
     "baseline_served": 0,
     "model_served": 0,
+    "groq_tokens_in": 0,
+    "groq_tokens_out": 0,
 }
 _model: ModelBackend | None = None
 _model_error: str | None = None
@@ -148,30 +151,63 @@ def _to_score(raw: str, req: ScoreRequest, model_name: str) -> DimensionScore:
     )
 
 
-async def _groq_score(req: ScoreRequest) -> DimensionScore | None:
-    """Hosted fallback with the real rubric anchors in the prompt. None when unavailable/invalid."""
-    api_key = os.getenv("GROQ_API_KEY", "")
-    if not api_key:
-        return None
-    model = os.getenv("GROQ_MODEL", DEFAULT_GROQ_MODEL)
+async def _groq_post(client: httpx.AsyncClient, api_key: str, body: dict[str, Any]) -> httpx.Response:
+    """POST with 429 handling: honour Retry-After (capped) and back off, at most 3 retries."""
+    resp = await client.post(GROQ_URL, headers={"Authorization": f"Bearer {api_key}"}, json=body)
+    for attempt in range(3):
+        if resp.status_code != 429:
+            break
+        try:
+            wait = float(resp.headers.get("retry-after", ""))
+        except ValueError:
+            wait = 2.0 * (2**attempt)
+        await asyncio.sleep(max(0.0, min(wait, 20.0)))
+        resp = await client.post(GROQ_URL, headers={"Authorization": f"Bearer {api_key}"}, json=body)
+    return resp
+
+
+async def _groq_score_with(req: ScoreRequest, api_key: str, model: str) -> DimensionScore:
     body: dict[str, Any] = {
         "model": model,
         "messages": _messages_for(req),
         "temperature": 0.0,
         "response_format": {"type": "json_object"},
-        "max_completion_tokens": 700,
+        "max_tokens": 1500,  # reasoning models need headroom or return an empty generation
     }
     if model.startswith("openai/gpt-oss"):
         body["reasoning_effort"] = "low"
-    try:
-        async with httpx.AsyncClient(timeout=20.0) as client:
-            resp = await client.post(GROQ_URL, headers={"Authorization": f"Bearer {api_key}"}, json=body)
-        resp.raise_for_status()
-        return _to_score(resp.json()["choices"][0]["message"]["content"], req, f"groq/{model}")
-    except Exception as exc:
-        _metrics["groq_failures"] += 1
-        log.warning("Groq fallback failed: %s", exc)
+    async with httpx.AsyncClient(timeout=30.0) as client:
+        for _ in range(3):
+            resp = await _groq_post(client, api_key, body)
+            if resp.status_code == 400 and "reasoning_effort" in resp.text and "reasoning_effort" in body:
+                body.pop("reasoning_effort")
+            elif (
+                resp.status_code == 400 and "json_validate_failed" in resp.text and "response_format" in body
+            ):
+                body.pop("response_format")  # retry as plain text; _extract_json finds the object
+            else:
+                break
+    resp.raise_for_status()
+    data = resp.json()
+    usage = data.get("usage") or {}
+    _metrics["groq_tokens_in"] += int(usage.get("prompt_tokens", 0))
+    _metrics["groq_tokens_out"] += int(usage.get("completion_tokens", 0))
+    return _to_score(data["choices"][0]["message"]["content"], req, f"groq/{model}")
+
+
+async def _groq_score(req: ScoreRequest) -> DimensionScore | None:
+    """Hosted fallback with the real rubric anchors in the prompt. None when unavailable/invalid."""
+    api_key = os.getenv("GROQ_API_KEY", "")
+    if not api_key:
         return None
+    primary = os.getenv("GROQ_MODEL", DEFAULT_GROQ_MODEL)
+    for model in dict.fromkeys([primary, FALLBACK_GROQ_MODEL]):
+        try:
+            return await _groq_score_with(req, api_key, model)
+        except Exception as exc:
+            _metrics["groq_failures"] += 1
+            log.warning("Groq fallback failed on %s: %s", model, exc)
+    return None
 
 
 # ----------------------------------------------------------------------------- endpoints

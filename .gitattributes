@@ -1,0 +1,8 @@
+# Files executed inside Linux containers must keep LF line endings, even when checked out on Windows.
+*.sh text eol=lf
+*.template text eol=lf
+Dockerfile text eol=lf
+Dockerfile.* text eol=lf
+Jenkinsfile text eol=lf
+*.png binary
+*.zip binary

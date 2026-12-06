@@ -1,57 +1,97 @@
+// Ideon CD pipeline. Needs on the agent: docker, kubectl (kubeconfig credential 'ideon-kubeconfig'), git, python3.
+// Setup notes: jenkins/README (docker-compose.yml in jenkins/) and docs/known-limits.md.
 pipeline {
   agent any
+  options {
+    timestamps()
+    disableConcurrentBuilds()
+    timeout(time: 60, unit: 'MINUTES')
+  }
   environment {
-    TAG = "${env.GIT_COMMIT.take(7)}"
-    REGISTRY = "localhost:5000"
-    NAMESPACE = "idea-validator"
+    REGISTRY  = "${params.REGISTRY ?: 'localhost:5000'}"
+    NAMESPACE = 'idea-validator'
+    SERVICES  = 'gateway verdict tool-layer kb agents scorer orchestrator agentops scouts ui'
+    KUBECONFIG = credentials('ideon-kubeconfig')   // "Secret file" credential
+  }
+  parameters {
+    string(name: 'REGISTRY', defaultValue: 'localhost:5000', description: 'Image registry the cluster can pull from')
+    booleanParam(name: 'RUN_EVAL', defaultValue: false, description: 'Also run the full evaluation stage (always runs on the nightly trigger)')
   }
   triggers {
-    pollSCM('H/2 * * * *')
+    pollSCM('H/5 * * * *')
     cron('H 2 * * *')
   }
   stages {
-    stage('Build & Tag') {
+    stage('Checkout') {
       steps {
-        sh '''
-          for svc in gateway verdict tool-layer kb agents scorer orchestrator agentops scouts ui; do
-            docker build -t ${REGISTRY}/ideon-${svc}:${TAG} -f services/${svc}/Dockerfile .
-          done
-        '''
+        checkout scm
+        script {
+          env.TAG = sh(returnStdout: true, script: 'git rev-parse --short=12 HEAD').trim()
+        }
+        echo "Building commit ${env.TAG}"
+      }
+    }
+    stage('Build & tag by commit SHA') {
+      steps {
+        sh 'IDEON_TAG=${TAG} bash ./scripts/build_images.sh ${REGISTRY}'
+        sh 'docker build -f eval/Dockerfile -t ${REGISTRY}/ideon-eval:${TAG} .'
       }
     }
     stage('Push') {
       steps {
-        sh './scripts/push_images.sh ${TAG} ${REGISTRY}'
+        sh 'bash ./scripts/push_images.sh ${TAG} ${REGISTRY}'
       }
     }
     stage('Deploy') {
       steps {
         sh '''
-          kubectl apply -f k8s/namespace.yaml
-          kubectl apply -f k8s/
-          for svc in gateway verdict tool-layer kb agents scorer orchestrator agentops scouts ui; do
-            kubectl set image deploy/${svc} ${svc}=${REGISTRY}/ideon-${svc}:${TAG} -n ${NAMESPACE} || true
+          set -eu
+          kubectl apply -f k8s/00-namespace.yaml
+          bash ./scripts/k8s_create_secrets.sh          # creates only if missing; never overwrites existing secrets
+          kubectl apply -f k8s/                    # secrets/ and jobs/ are sub-directories and are NOT applied
+          # no `|| true`: a failing set image fails the build and triggers the rollback below
+          for svc in ${SERVICES}; do
+            kubectl set image deploy/${svc} ${svc}=${REGISTRY}/ideon-${svc}:${TAG} -n ${NAMESPACE}
           done
-          kubectl rollout status deploy/gateway -n ${NAMESPACE} --timeout=120s
+          for svc in ${SERVICES}; do
+            kubectl rollout status deploy/${svc} -n ${NAMESPACE} --timeout=240s
+          done
         '''
       }
     }
-    stage('Smoke Test') {
+    stage('Smoke test') {
       steps {
-        sh './scripts/smoke_test.sh'
+        sh 'bash ./scripts/smoke_test.sh'
       }
     }
-    stage('Nightly Evaluation') {
-      when { triggeredBy 'TimerTrigger' }
+    stage('Full evaluation') {
+      when {
+        anyOf {
+          triggeredBy 'TimerTrigger'
+          expression { return params.RUN_EVAL }
+        }
+      }
       steps {
-        sh 'kubectl apply -f k8s/job-eval.yaml && ./scripts/check_eval.sh'
+        sh '''
+          set -eu
+          kubectl delete job ideon-eval -n ${NAMESPACE} --ignore-not-found
+          sed "s#ideon/ideon-eval:dev#${REGISTRY}/ideon-eval:${TAG}#" k8s/jobs/eval-job.yaml | kubectl apply -f -
+          bash ./scripts/check_eval.sh
+        '''
       }
     }
   }
   post {
     failure {
-      echo 'Pipeline failed — rolling back gateway and stopping promotion'
-      sh 'kubectl rollout undo deploy/gateway -n ${NAMESPACE} || true'
+      echo 'Pipeline failed: rolling back every deployment that has a previous revision'
+      sh '''
+        for svc in ${SERVICES}; do
+          kubectl rollout undo deploy/${svc} -n ${NAMESPACE} || echo "no previous revision for ${svc}"
+        done
+      '''
+    }
+    always {
+      archiveArtifacts artifacts: 'eval/results/nightly_*.json', allowEmptyArchive: true
     }
   }
 }

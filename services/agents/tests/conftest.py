@@ -71,6 +71,8 @@ class GroqMock:
 
 @pytest.fixture(autouse=True)
 def _no_real_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    llm.clear_cache()
+    monkeypatch.setenv("LLM_CACHE", "0")
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
 
 

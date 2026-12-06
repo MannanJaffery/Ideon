@@ -24,7 +24,7 @@ from .estimator import run_estimator
 from .generators import run_gap_analyst, run_ideator, run_skeptic
 from .llm import UsageMeter
 from .rails import RAIL_STATS, check_input_rail, run_rail, sanitize_untrusted
-from .risk import scan
+from .risk import scan_async
 from .scoring import score_all
 
 SCORER_URL = os.getenv("SCORER_URL", "http://scorer:8005")
@@ -159,11 +159,11 @@ class RiskRequest(BaseModel):
 
 
 @app.post("/risk")
-def risk_scan(req: RiskRequest) -> dict[str, Any]:
+async def risk_scan(req: RiskRequest) -> dict[str, Any]:
     """Risk blocker and duplicate-product detection from retrieved evidence (feeds the M11 gates)."""
     _guard(req.idea_text, "idea_text")
     evidence = [e.model_copy(update={"quote": sanitize_untrusted(e.quote)[0]}) for e in req.evidence]
-    return scan(req.idea_text, evidence)
+    return await scan_async(req.idea_text, evidence)
 
 
 @app.post("/score-all")

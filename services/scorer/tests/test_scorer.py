@@ -222,3 +222,65 @@ async def test_groq_score_parses_and_validates(monkeypatch: pytest.MonkeyPatch) 
     out = await scorer._groq_score(req)
     assert out is not None and out.model.startswith("groq/") and out.score == 3.5
     assert "Five or more independent sources" in seen["body"]["messages"][0]["content"]
+
+
+@pytest.mark.asyncio
+async def test_groq_score_reasoning_model_quirks_and_rate_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    import json
+
+    import httpx
+
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")
+    seen: list[dict[str, Any]] = []
+    sleeps: list[float] = []
+
+    async def fake_sleep(s: float) -> None:
+        sleeps.append(s)
+
+    monkeypatch.setattr(scorer.asyncio, "sleep", fake_sleep)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        seen.append(body)
+        if len(seen) == 1:
+            return httpx.Response(429, headers={"retry-after": "2"}, json={})
+        if "response_format" in body:
+            return httpx.Response(400, json={"error": {"code": "json_validate_failed"}})
+        content = 'Result: {"score": 3.0, "confidence": 0.6, "evidence_ids": ["card_1#c0"], "reason": "r"}'
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": content}}],
+                "usage": {"prompt_tokens": 100, "completion_tokens": 40},
+            },
+        )
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(
+        scorer.httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(handler), **kw)
+    )
+    req = scorer.ScoreRequest.model_validate(_req(evidence=[_ev(1, "x" * 30)]))
+    out = await scorer._groq_score(req)
+    assert out is not None and out.model == "groq/openai/gpt-oss-120b" and out.score == 3.0
+    assert sleeps == [2.0] and seen[0]["max_tokens"] >= 1500 and seen[0]["reasoning_effort"] == "low"
+    assert "response_format" not in seen[-1]
+    assert scorer._metrics["groq_tokens_in"] == 100 and scorer._metrics["groq_tokens_out"] == 40
+
+
+def test_baseline_reason_quotes_key_evidence_terms() -> None:
+    quote = "Debugging kubernetes egress NetworkPolicy rules is painful and hard to visualize."
+    resp = client.post(
+        "/score",
+        json=_req(
+            evidence=[_ev(1, quote)], idea_text="A kubernetes NetworkPolicy visualizer for egress rules"
+        ),
+    )
+    reason = resp.json()["reason"]
+    assert reason.startswith("Heuristic baseline:") and 'Evidence: "Debugging kubernetes egress' in reason
+    assert "networkpolicy" in reason and "kubernetes" in reason
+
+
+def test_competition_without_on_topic_evidence_is_neutral_not_open_market() -> None:
+    req = _req("competition", [_ev(1, "A bakery sells sourdough bread every morning near the harbour.")])
+    resp = client.post("/score", json=req)
+    assert resp.json()["score"] == 2.5

@@ -1,0 +1,11 @@
+PASS  ui -> gateway:8000 (allow)
+PASS  ui -> verdict:8006 (ui may only reach gateway) (deny)
+PASS  ui -> internet (deny)
+PASS  gateway -> verdict:8006 (allow)
+PASS  orchestrator -> kb:8003 (allow)
+PASS  scouts -> tool-layer:8002 (allow)
+PASS  verdict -> internet (default-deny egress) (deny)
+PASS  gateway -> internet (deny)
+PASS  scouts -> internet (only tool-layer may fetch) (deny)
+PASS  tool-layer -> internet (allow)
+NetworkPolicy checks passed

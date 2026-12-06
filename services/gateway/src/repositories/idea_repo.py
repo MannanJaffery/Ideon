@@ -118,10 +118,12 @@ class IdeaRepository:
             version = latest + 1
             verdict = verdict.model_copy(update={"version": version})
 
+        self.db.flush()  # parents before children: no ORM relationships, so Postgres FKs need explicit order
         ver_id = f"{verdict.idea_id}_v{version}_{uuid.uuid4().hex[:6]}"
         self.db.add(
             IdeaVersionRow(id=ver_id, idea_id=verdict.idea_id, version=version, text=idea_text, change=change)
         )
+        self.db.flush()
 
         verdict_id = f"vrd_{uuid.uuid4().hex[:10]}"
         self.db.add(
@@ -136,6 +138,7 @@ class IdeaRepository:
                 payload=verdict.model_dump(mode="json"),
             )
         )
+        self.db.flush()
         for ds in verdict.scores:
             self.db.add(
                 DimensionScoreRow(

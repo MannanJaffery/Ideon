@@ -225,6 +225,7 @@ def compute_what_would_make_go(
     for dim_enum in DimensionName:
         dim = dim_enum.value
         orig = score_map.get(dim, 0.0)
+        best: tuple[float, WhatIfProposal] | None = None
         for step in [0.5, 1.0, 1.5, 2.0, 2.5, 3.0]:
             new_val = min(5.0, orig + step)
             if new_val <= orig:
@@ -233,23 +234,24 @@ def compute_what_would_make_go(
             s_copy[dim] = new_val
             new_score = compute_weighted_score(s_copy, weights)
             new_verdict, _ = decide_label(new_score, s_copy, cfg)
-            if new_verdict == VerdictLabel.GO:
-                sens = run_sensitivity(new_verdict, scores, s_copy, weights, cfg)
-                is_stable = sens.flipped == 0
-                priority = step + (0.0 if is_stable else 10.0)
-                candidates.append(
-                    (
-                        priority,
-                        WhatIfProposal(
-                            change=f"Raise {dim} from {orig:.1f} to {new_val:.1f}",
-                            dimension=dim_enum,
-                            delta=round(new_val - orig, 2),
-                            new_score=new_score,
-                            new_verdict=VerdictLabel.GO,
-                        ),
-                    )
-                )
-                break
+            if new_verdict != VerdictLabel.GO:
+                continue
+            sens = run_sensitivity(new_verdict, scores, s_copy, weights, cfg)
+            is_stable = sens.flipped == 0
+            proposal = WhatIfProposal(
+                change=f"Raise {dim} from {orig:.1f} to {new_val:.1f}",
+                dimension=dim_enum,
+                delta=round(new_val - orig, 2),
+                new_score=new_score,
+                new_verdict=VerdictLabel.GO,
+            )
+            priority = step + (0.0 if is_stable else 10.0)
+            if best is None or priority < best[0]:
+                best = (priority, proposal)
+            if is_stable:
+                break  # smallest *stable* GO for this dimension; a borderline GO is only a fallback
+        if best is not None:
+            candidates.append(best)
 
     candidates.sort(key=lambda item: item[0])
     return [proposal for _, proposal in candidates[:3]]

@@ -1,8 +1,69 @@
 {
-  "status": "not_measured",
-  "reason": "test set unusable: no_human_checked_rows",
-  "generated_at": "2026-12-05T17:56:56.997512+00:00",
-  "how_to_measure": "Run notebooks/evaluate_models.ipynb on Colab (T4) after checking labels.",
-  "models": {},
-  "label_quality": "no_human_checked_rows"
+  "status": "partial",
+  "generated_at": "2026-12-06T01:04:07.286308+00:00",
+  "label_quality": "groq_draft_NOT_human_checked",
+  "test_rows": 33,
+  "test_ideas": 9,
+  "compute": "Kaggle T4, fp16, one base model with the LoRA adapter toggled",
+  "note": "Measured on a Kaggle T4. Test labels are Groq drafts (not human-checked), 33 rows from 9 ideas. The hosted column was attempted twice (33 rows, then the first 10 rows with 15 s spacing and retries) and failed both times on HTTP 429 (Groq rate limit); it has no score.",
+  "training": {
+    "status": "trained",
+    "base_model": "Qwen/Qwen2.5-1.5B-Instruct",
+    "train_rows_used": 124,
+    "epochs": 3,
+    "lora_r": 16,
+    "learning_rate": 0.0002,
+    "train_seconds": 141.5,
+    "final_train_loss": 0.6534,
+    "first_logged_loss": 0.9823,
+    "gpu": "Tesla T4",
+    "labels": "groq_draft_NOT_human_checked",
+    "record": "jobs/finetune/train_run.json"
+  },
+  "models": {
+    "base": {
+      "name": "base (Qwen/Qwen2.5-1.5B-Instruct)",
+      "status": "measured",
+      "n": 33,
+      "mae": 1.8594,
+      "within_1_pt": 0.3333,
+      "valid_json_rate": 0.9697,
+      "real_evidence_id_rate": 0.303,
+      "backend_errors": 0,
+      "avg_latency_ms": 4542.8,
+      "cost_per_score_usd": null
+    },
+    "fine_tuned": {
+      "name": "fine_tuned (qwen2.5-1.5b + lora)",
+      "status": "measured",
+      "n": 33,
+      "mae": 1.803,
+      "within_1_pt": 0.3939,
+      "valid_json_rate": 1.0,
+      "real_evidence_id_rate": 1.0,
+      "backend_errors": 0,
+      "avg_latency_ms": 5483.1,
+      "cost_per_score_usd": null
+    },
+    "hosted": {
+      "name": "hosted (groq/openai/gpt-oss-120b)",
+      "status": "failed",
+      "reason": "5 of 10 calls returned HTTP 429 (Groq free-tier rate limit) even after waiting; with more than 20% errors no quality metric is reported",
+      "first_error": "HTTPStatusError: Client error '429 Too Many Requests'",
+      "n": 10,
+      "rows": "first 10 test rows",
+      "detail": "eval/results/groq_evaluation_result.json"
+    }
+  },
+  "failure_example": {
+    "idea_id": "idea_042",
+    "dimension": "risk",
+    "idea_text": "Vitals : A Mac activity monitor that thinks in apps, not processes",
+    "human_score": 5.0,
+    "predicted_score": 1.0,
+    "abs_error": 4.0,
+    "model_reason": "The idea involves monitoring app usage which likely requires accessing private OS-level information, indicating high legal and privacy risks.",
+    "human_reason": "Uses native macOS APIs without scraping or third‑party dependencies, presenting minimal legal or operational risk.",
+    "problems": []
+  }
 }

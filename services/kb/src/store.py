@@ -68,10 +68,16 @@ def _chunk_text(text_: str, chunk_size: int = 280, overlap: int = 40) -> list[st
     start = 0
     while start < len(clean):
         end = min(len(clean), start + chunk_size)
-        chunks.append(clean[start:end])
-        if end == len(clean):
+        if end < len(clean) and clean[end] != " ":  # never cut inside a word
+            space = clean.rfind(" ", start + chunk_size // 2, end)
+            end = space if space > start else end
+        chunks.append(clean[start:end].strip())
+        if end >= len(clean):
             break
-        start = max(0, end - overlap)
+        start = max(start + 1, end - overlap)
+        if start > 0 and clean[start - 1] != " ":  # the next chunk starts at a word boundary too
+            nxt = clean.find(" ", start, end)
+            start = nxt + 1 if nxt != -1 else start
     return chunks
 
 

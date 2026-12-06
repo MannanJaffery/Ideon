@@ -1,0 +1,16 @@
+eval/results/verdict_tuning.json  (36 items, labels: proposed_only, human_verified=0)
+rows = human label, columns = predicted
+
+== BEFORE  T_go=65.0 T_no=45.0 floor=1.0  accuracy=0.694  false_go_total=9  false_go_on_nogo=0  missed_go=0
+                              GO   PIVOT   NO-GO   INSUF
+GO                            11       0       0       0
+PIVOT                          8       2       0       0
+NO-GO                          0       2       7       0
+INSUFFICIENT_EVIDENCE          1       0       0       5
+
+== AFTER  T_go=70.0 T_no=50.0 floor=1.5  accuracy=0.778  false_go_total=6  false_go_on_nogo=0  missed_go=0
+                              GO   PIVOT   NO-GO   INSUF
+GO                            11       0       0       0
+PIVOT                          5       5       0       0
+NO-GO                          0       2       7       0
+INSUFFICIENT_EVIDENCE          1       0       0       5

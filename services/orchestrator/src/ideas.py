@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
+from ideon_schemas import EvidenceItem
 from pydantic import BaseModel, Field
 
 from . import clients
 from .config import settings
 from .models import Call
-from .pipeline import agent_calls, evidence_fingerprint, usage_fields
+from .pipeline import agent_calls, evidence_counts, evidence_fingerprint, usage_fields
 from .retry import RetryableStatus, ServiceError
 from .runtime import get_engine
 from .state import RunState
@@ -111,6 +113,20 @@ async def save_new_version(
     return verdict
 
 
+IDEA_TEXT_ID = "idea_text#c0"
+NO_SHARED_TERMS = "none shared with the idea"
+_EVIDENCE_MARK = re.compile(r"(?i)evidence:\s*")
+
+
+def claim_core(claim: str) -> str:
+    """A scorer reason is 'metrics. Evidence: "quote" (key terms: ...)': the checkable claim is the evidence
+    part, metric boilerplate (counts, ratios) can never appear in a quote."""
+    parts = _EVIDENCE_MARK.split(claim, maxsplit=1)
+    if len(parts) != 2 or not parts[1].strip():
+        return claim
+    return re.sub(r"\(key terms:\s*", "(", parts[1]).strip().strip('"')
+
+
 @router.post("/ideas/{idea_id}/challenge")
 async def challenge_idea(idea_id: str, payload: ChallengePayload) -> dict[str, Any]:
     """Critic re-checks a claim against the evidence its dimension cites: defended or removed.
@@ -124,6 +140,15 @@ async def challenge_idea(idea_id: str, payload: ChallengePayload) -> dict[str, A
     if score is None:
         raise HTTPException(status_code=422, detail=f"No {payload.dimension} score on this idea")
 
+    # The claim is re-checked against the evidence cited for its dimension plus the idea text itself.
+    idea_pool = {
+        "evidence_id": IDEA_TEXT_ID,
+        "card_id": "idea_text",
+        "quote": str(snap.get("idea_text", ""))[:1500] or "idea",
+        "source": "idea",
+        "url": "idea://text",
+    }
+    off_topic = NO_SHARED_TERMS in payload.claim_text
     checked = await call_service(
         "POST",
         f"{settings.agents_url}/check",
@@ -131,12 +156,12 @@ async def challenge_idea(idea_id: str, payload: ChallengePayload) -> dict[str, A
             "claims": [
                 {
                     "claim_id": "challenge_1",
-                    "text": payload.claim_text,
-                    "evidence_ids": score.get("evidence_ids", []),
+                    "text": claim_core(payload.claim_text),
+                    "evidence_ids": [*score.get("evidence_ids", []), IDEA_TEXT_ID],
                     "dimension": payload.dimension,
                 }
             ],
-            "evidence": snap["evidence"],
+            "evidence": [*snap["evidence"], idea_pool],
         },
     )
     result = checked["results"][0]
@@ -144,13 +169,19 @@ async def challenge_idea(idea_id: str, payload: ChallengePayload) -> dict[str, A
     if "injection guardrail" in reason:
         raise HTTPException(status_code=400, detail=reason)
 
-    supported = bool(result["supported"])
+    real_ids = [i for i in result["verified_evidence_ids"] if i != IDEA_TEXT_ID]
+    if off_topic:  # the cited evidence shares no key term with the idea: it cannot back the score
+        result = {**result, "supported": False}
+        reason = "The evidence cited for this score shares no key terms with the idea."
+    supported = bool(result["supported"]) and bool(real_ids)  # the idea text alone never proves a claim
+    if bool(result["supported"]) and not real_ids:
+        reason = "Only the idea text matches the claim; none of the cited evidence supports it."
     if supported:
         return {
             "outcome": "defended",
             "supported": True,
             "reason": reason,
-            "verified_evidence_ids": result["verified_evidence_ids"],
+            "verified_evidence_ids": real_ids,
             "verdict": verdict,
         }
 
@@ -173,6 +204,26 @@ async def challenge_idea(idea_id: str, payload: ChallengePayload) -> dict[str, A
         "verified_evidence_ids": [],
         "verdict": new_verdict,
     }
+
+
+EVIDENCE_DRIVEN = frozenset({"demand_pain", "competition", "differentiation"})
+
+
+async def refresh_evidence(evidence: list[dict[str, Any]], new_text: str) -> list[dict[str, Any]]:
+    """Retrieve evidence for the changed idea and merge it in (a concrete change can surface new cards)."""
+    try:
+        data, _ms = await clients.request_json(
+            "POST", f"{settings.kb_url}/search", json={"query": new_text[-1200:], "top_k": 8}, timeout=20.0
+        )
+    except Exception:  # noqa: BLE001 - enrichment only; the existing evidence still scores
+        return evidence
+    known = {e["evidence_id"] for e in evidence}
+    fresh = [
+        EvidenceItem.model_validate(i).model_dump(mode="json")
+        for i in data
+        if isinstance(i, dict) and i.get("evidence_id") not in known
+    ]
+    return [*evidence, *fresh][:16]
 
 
 CHANGE_SEP = chr(10) * 2 + "Change applied: "
@@ -225,10 +276,14 @@ async def apply_whatif(idea_id: str, payload: WhatIfPayload) -> dict[str, Any]:
         for call in agent_calls(est_data, "/estimate", 0):
             eng.record_call(transient, "estimate", call)
 
+    evidence = snap["evidence"]
+    if payload.dimension in EVIDENCE_DRIVEN:
+        evidence = await refresh_evidence(evidence, new_text)
+
     scoring_inputs = {
         "context": new_text,
         "profile": profile,
-        "evidence": evidence_fingerprint(snap["evidence"]),
+        "evidence": evidence_fingerprint(evidence),
         "hours": hours,
         "dimensions": dims,
     }
@@ -243,7 +298,7 @@ async def apply_whatif(idea_id: str, payload: WhatIfPayload) -> dict[str, Any]:
             {
                 "idea_text": new_text,
                 "profile": profile,
-                "evidence": snap["evidence"],
+                "evidence": evidence,
                 "estimated_hours": hours,
                 "dimensions": dims,
             },
@@ -281,11 +336,36 @@ async def apply_whatif(idea_id: str, payload: WhatIfPayload) -> dict[str, Any]:
         timeout=15.0,
     )
     await eng.stamp_versions(new_verdict)
-    snap.update({"scores": scores, "idea_text": new_text, "estimated_hours": hours, "estimate": estimate})
+    n_sources, n_platforms = evidence_counts(evidence, new_text)
+    snap.update(
+        {
+            "scores": scores,
+            "idea_text": new_text,
+            "estimated_hours": hours,
+            "estimate": estimate,
+            "evidence": evidence,
+            "n_sources": max(n_sources, snap.get("n_sources", 0)),
+            "n_platforms": max(n_platforms, snap.get("n_platforms", 0)),
+        }
+    )
     new_verdict = await save_new_version(payload.user_id, idea_id, snap, new_verdict, f"What-if: {change}")
     await eng.drain()
     after = by_dim.get(payload.dimension, {}).get("score", before.get(payload.dimension, 0.0))
+    achieved = round(float(after) - float(before.get(payload.dimension, 0.0)), 2)
+    note = None
+    if achieved == 0 and payload.dimension in EVIDENCE_DRIVEN:
+        note = (
+            "The score did not move: this dimension is driven by evidence, and the change text added none. "
+            "Describe a concrete change (a narrower audience, a distinct feature) to retrieve new evidence."
+        )
+    elif achieved == 0:
+        note = (
+            f"The {payload.dimension} score did not move: the scorer re-read the idea with your change and "
+            "found no basis to raise it. The proposal is a target, not a guarantee; make the change concrete "
+            "in the idea text and re-validate to measure it."
+        )
     return {
+        "note": note,
         "verdict": new_verdict,
         "rescored": [
             {

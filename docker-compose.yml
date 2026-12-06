@@ -1,149 +1,252 @@
+# Ideon full stack: `docker compose up -d --build`  (UI on http://localhost:3000, API on http://localhost:8000).
+# Every host port is overridable (e.g. GATEWAY_PORT=18000) so the stack can run next to a local dev stack.
+# Images are tagged ${IDEON_REGISTRY:-ideon}/ideon-<service>:${IDEON_TAG:-dev}; scripts/build_images.sh tags by commit SHA.
+x-env-urls: &urls
+  ORCHESTRATOR_URL: http://orchestrator:8001
+  TOOL_LAYER_URL: http://tool-layer:8002
+  KB_URL: http://kb:8003
+  AGENTS_URL: http://agents:8004
+  SCORER_URL: http://scorer:8005
+  VERDICT_URL: http://verdict:8006
+  AGENTOPS_URL: http://agentops:8007
+  SCOUTS_URL: http://scouts:8008
+  GATEWAY_URL: http://gateway:8000
+
+x-restart: &restart
+  restart: unless-stopped
+
 services:
   postgres:
-    image: postgres:16-alpine
+    image: postgres:16.6-alpine
+    <<: *restart
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-ideon}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ideon_dev_password}
       POSTGRES_DB: ${POSTGRES_DB:-ideon}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - pg_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ideon"]
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
       timeout: 5s
-      retries: 5
+      retries: 10
 
   redis:
-    image: redis:7-alpine
+    image: redis:7.4-alpine
+    <<: *restart
+    command: ["redis-server", "--appendonly", "yes"]
     ports:
-      - "6379:6379"
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
 
   qdrant:
     image: qdrant/qdrant:v1.12.1
+    <<: *restart
     ports:
-      - "6333:6333"
+      - "127.0.0.1:${QDRANT_PORT:-6333}:6333"
     volumes:
       - qdrant_data:/qdrant/storage
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c ':> /dev/tcp/127.0.0.1/6333'"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
 
   verdict:
     build:
       context: .
       dockerfile: services/verdict/Dockerfile
+    image: ${IDEON_REGISTRY:-ideon}/ideon-verdict:${IDEON_TAG:-dev}
+    <<: *restart
+    environment:
+      T_GO: ${T_GO:-70}
+      T_NO: ${T_NO:-50}
+      FLOOR: ${FLOOR:-1.5}
     ports:
-      - "8006:8006"
+      - "127.0.0.1:${VERDICT_PORT:-8006}:8006"
 
   tool-layer:
     build:
       context: .
       dockerfile: services/tool-layer/Dockerfile
-    ports:
-      - "8002:8002"
-
-  scouts:
-    build:
-      context: .
-      dockerfile: services/scouts/Dockerfile
+    image: ${IDEON_REGISTRY:-ideon}/ideon-tool-layer:${IDEON_TAG:-dev}
+    <<: *restart
     environment:
-      TOOL_LAYER_URL: http://tool-layer:8002
-      KB_URL: http://kb:8003
-      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+      REDIS_URL: redis://redis:6379/1
+      USER_AGENT: ${USER_AGENT:-IdeonScout/1.0}
     ports:
-      - "8008:8008"
+      - "127.0.0.1:${TOOL_LAYER_PORT:-8002}:8002"
     depends_on:
-      - tool-layer
-      - kb
+      redis:
+        condition: service_healthy
 
   kb:
     build:
       context: .
       dockerfile: services/kb/Dockerfile
+    image: ${IDEON_REGISTRY:-ideon}/ideon-kb:${IDEON_TAG:-dev}
+    <<: *restart
     environment:
       QDRANT_URL: http://qdrant:6333
+      KB_DATA_DIR: /data
+      KB_EMBEDDER: ${KB_EMBEDDER:-hashed}
+      KB_RERANK: ${KB_RERANK:-lexical}
     ports:
-      - "8003:8003"
+      - "127.0.0.1:${KB_PORT:-8003}:8003"
+    volumes:
+      - kb_data:/data
     depends_on:
-      - qdrant
+      qdrant:
+        condition: service_healthy
 
   scorer:
     build:
       context: .
       dockerfile: services/scorer/Dockerfile
+    image: ${IDEON_REGISTRY:-ideon}/ideon-scorer:${IDEON_TAG:-dev}
+    <<: *restart
     environment:
       GROQ_API_KEY: ${GROQ_API_KEY:-}
-      GROQ_MODEL: ${GROQ_MODEL:-llama-3.3-70b-versatile}
+      GROQ_MODEL: ${GROQ_MODEL:-openai/gpt-oss-120b}
     ports:
-      - "8005:8005"
+      - "127.0.0.1:${SCORER_PORT:-8005}:8005"
 
   agents:
     build:
       context: .
       dockerfile: services/agents/Dockerfile
+    image: ${IDEON_REGISTRY:-ideon}/ideon-agents:${IDEON_TAG:-dev}
+    <<: *restart
     environment:
-      SCORER_URL: http://scorer:8005
+      <<: *urls
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GROQ_MODEL: ${GROQ_MODEL:-openai/gpt-oss-120b}
     ports:
-      - "8004:8004"
+      - "127.0.0.1:${AGENTS_PORT:-8004}:8004"
     depends_on:
-      - scorer
+      scorer:
+        condition: service_healthy
+      kb:
+        condition: service_healthy
 
   agentops:
     build:
       context: .
       dockerfile: services/agentops/Dockerfile
+    image: ${IDEON_REGISTRY:-ideon}/ideon-agentops:${IDEON_TAG:-dev}
+    <<: *restart
+    environment:
+      <<: *urls
+      TRACE_DIR: /var/lib/ideon/traces
     ports:
-      - "8007:8007"
+      - "127.0.0.1:${AGENTOPS_PORT:-8007}:8007"
+    volumes:
+      - agentops_traces:/var/lib/ideon/traces
+    depends_on:
+      kb:
+        condition: service_healthy
+
+  scouts:
+    build:
+      context: .
+      dockerfile: services/scouts/Dockerfile
+    image: ${IDEON_REGISTRY:-ideon}/ideon-scouts:${IDEON_TAG:-dev}
+    <<: *restart
+    environment:
+      <<: *urls
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+      PRODUCT_HUNT_TOKEN: ${PRODUCT_HUNT_TOKEN:-}
+      REDDIT_CLIENT_ID: ${REDDIT_CLIENT_ID:-}
+      REDDIT_CLIENT_SECRET: ${REDDIT_CLIENT_SECRET:-}
+    ports:
+      - "127.0.0.1:${SCOUTS_PORT:-8008}:8008"
+    depends_on:
+      tool-layer:
+        condition: service_healthy
+      kb:
+        condition: service_healthy
 
   orchestrator:
     build:
       context: .
       dockerfile: services/orchestrator/Dockerfile
+    image: ${IDEON_REGISTRY:-ideon}/ideon-orchestrator:${IDEON_TAG:-dev}
+    <<: *restart
     environment:
-      KB_URL: http://kb:8003
-      AGENTS_URL: http://agents:8004
-      VERDICT_URL: http://verdict:8006
-      AGENTOPS_URL: http://agentops:8007
-      SCOUTS_URL: http://scouts:8008
+      <<: *urls
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN:-dev-internal-token}
+      REDIS_URL: redis://redis:6379/0
+      STATE_DIR: /var/lib/ideon/state
+      MAX_COST_USD_PER_RUN: ${MAX_COST_USD_PER_RUN:-0.25}
     ports:
-      - "8001:8001"
+      - "127.0.0.1:${ORCHESTRATOR_PORT:-8001}:8001"
+    volumes:
+      - orchestrator_state:/var/lib/ideon/state
     depends_on:
-      - kb
-      - agents
-      - verdict
-      - agentops
+      redis:
+        condition: service_healthy
+      kb:
+        condition: service_healthy
+      agents:
+        condition: service_healthy
+      verdict:
+        condition: service_healthy
+      agentops:
+        condition: service_healthy
+      scouts:
+        condition: service_healthy
+      tool-layer:
+        condition: service_healthy
 
   gateway:
     build:
       context: .
       dockerfile: services/gateway/Dockerfile
+    image: ${IDEON_REGISTRY:-ideon}/ideon-gateway:${IDEON_TAG:-dev}
+    <<: *restart
     environment:
+      <<: *urls
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-ideon}:${POSTGRES_PASSWORD:-ideon_dev_password}@postgres:5432/${POSTGRES_DB:-ideon}
       REDIS_URL: redis://redis:6379/0
-      ORCHESTRATOR_URL: http://orchestrator:8001
-      VERDICT_URL: http://verdict:8006
-      AGENTOPS_URL: http://agentops:8007
       JWT_SECRET: ${JWT_SECRET:-dev-secret-change-in-production-32chars}
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN:-dev-internal-token}
     ports:
-      - "8000:8000"
+      - "127.0.0.1:${GATEWAY_PORT:-8000}:8000"
     depends_on:
       postgres:
         condition: service_healthy
       redis:
-        condition: service_started
+        condition: service_healthy
       orchestrator:
-        condition: service_started
+        condition: service_healthy
 
   ui:
     build:
       context: .
       dockerfile: services/ui/Dockerfile
+    image: ${IDEON_REGISTRY:-ideon}/ideon-ui:${IDEON_TAG:-dev}
+    <<: *restart
     environment:
-      API_BASE_URL: http://localhost:8000
+      GATEWAY_UPSTREAM: gateway:8000
+      API_BASE_URL: ${UI_API_BASE_URL:-/api}
     ports:
-      - "3000:8080"
+      - "127.0.0.1:${UI_PORT:-3000}:8080"
     depends_on:
-      - gateway
+      gateway:
+        condition: service_healthy
 
 volumes:
   pg_data:
+  redis_data:
   qdrant_data:
+  kb_data:
+  agentops_traces:
+  orchestrator_state:

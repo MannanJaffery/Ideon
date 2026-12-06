@@ -287,3 +287,9 @@ def new_validate_run(
             "profile": PROFILE,
         },
     )
+
+
+@pytest.fixture(autouse=True)
+def _scripted_evidence_counts_everything(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Scripted KB evidence is canned and not tailored to each test's idea text: count all of it."""
+    monkeypatch.setenv("EVIDENCE_MIN_SHARED", "0")

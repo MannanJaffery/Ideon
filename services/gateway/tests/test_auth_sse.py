@@ -11,7 +11,7 @@ import jwt
 from fastapi.testclient import TestClient
 
 from services.gateway.src.config import settings
-from services.gateway.src.db import UserRow
+from services.gateway.src.db import ProfileRow, UserRow
 from services.gateway.src.repositories.run_repo import RunRepository
 from services.gateway.src.routes import runs as runs_routes
 
@@ -42,6 +42,7 @@ def test_expired_tampered_foreign_and_orphaned_tokens_are_rejected(client: TestC
     assert client.get("/auth/me", headers={"Authorization": "Bearer "}).status_code == 401
 
     session = client.app.state.session_factory()  # type: ignore[attr-defined]
+    session.query(ProfileRow).filter_by(user_id=uid).delete()  # FK child first, as in Postgres
     session.query(UserRow).filter_by(id=uid).delete()
     session.commit()
     session.close()

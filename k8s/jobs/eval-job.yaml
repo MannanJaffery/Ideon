@@ -1,0 +1,36 @@
+# Real evaluation Job (NOT applied by `kubectl apply -f k8s/`; Jenkins' nightly stage / scripts/check_eval.sh runs it).
+# Image: eval/Dockerfile (ideon-eval). Runs scripts/eval_gate.py (retrieval Recall@5 + verdict accuracy/false-GO against
+# eval/results baselines, with the thresholds from the verdict-config ConfigMap) and the retrieval + behaviour suites.
+# Exit code != 0 on regression -> Job fails -> `kubectl wait --for=condition=complete` times out / check_eval.sh fails.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: ideon-eval
+  namespace: idea-validator
+  labels: {app.kubernetes.io/part-of: ideon, app: ideon-eval}
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 600
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels: {app: ideon-eval, app.kubernetes.io/part-of: ideon}
+    spec:
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: eval
+          image: ideon/ideon-eval:dev
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef:
+                name: verdict-config
+          resources:
+            requests: {cpu: 250m, memory: 384Mi}
+            limits: {cpu: "1", memory: 768Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}

@@ -65,6 +65,7 @@ class Prediction:
     score: float | None = None
     abs_error: float | None = None
     problems: list[str] = field(default_factory=list)
+    error: str | None = None  # set when the backend call itself raised (not a model quality problem)
 
 
 # ----------------------------------------------------------------------------- data
@@ -122,10 +123,21 @@ def score_prediction(row: dict[str, Any], gen: Generation) -> Prediction:
     return pred
 
 
+MAX_ERROR_SHARE = 0.2  # more backend errors than this and the run is "failed", not a measurement
+
+
 def compute_metrics(preds: list[Prediction]) -> dict[str, Any]:
     n = len(preds)
     if n == 0:
         return {"status": "not_measured", "reason": "no predictions"}
+    errors = [p.error for p in preds if p.error]
+    if len(errors) / n > MAX_ERROR_SHARE:
+        return {
+            "status": "failed",
+            "reason": f"{len(errors)}/{n} calls raised an error, so no quality metric is reported",
+            "first_error": errors[0],
+            "n": n,
+        }
     scored = [p for p in preds if p.abs_error is not None]
     costs = [p.cost_usd for p in preds if p.cost_usd is not None]
     return {
@@ -135,7 +147,8 @@ def compute_metrics(preds: list[Prediction]) -> dict[str, Any]:
         "within_1_pt": round(sum(1 for p in scored if p.abs_error is not None and p.abs_error <= 1.0) / n, 4),
         "valid_json_rate": round(sum(p.valid_json for p in preds) / n, 4),
         "real_evidence_id_rate": round(sum(p.real_evidence_ids for p in preds) / n, 4),
-        "avg_latency_ms": round(sum(p.latency_ms for p in preds) / n, 1),
+        "backend_errors": len(errors),
+        "avg_latency_ms": round(sum(p.latency_ms for p in preds if not p.error) / max(1, n - len(errors)), 1),
         "cost_per_score_usd": round(sum(costs) / len(costs), 6) if costs else None,
     }
 
@@ -166,8 +179,13 @@ def run_backend(
     for i, row in enumerate(rows, start=1):
         try:
             gen = backend.generate(prompt_messages(row))
-        except Exception as exc:  # a failing call is a measured failure, not a crash
-            gen = Generation(text=f"<error {type(exc).__name__}>", latency_ms=0.0)
+        except Exception as exc:  # recorded with its message: infrastructure errors are not model quality
+            gen = Generation(text="", latency_ms=0.0)
+            pred = score_prediction(row, gen)
+            pred.error = f"{type(exc).__name__}: {str(exc)[:300]}"
+            pred.problems.append("backend_error")
+            preds.append(pred)
+            continue
         preds.append(score_prediction(row, gen))
         if i % 20 == 0:
             log(f"  [{backend.name}] {i}/{len(rows)}")
@@ -188,16 +206,20 @@ def groq_backend() -> Backend:
             "messages": messages,
             "temperature": 0.0,
             "response_format": {"type": "json_object"},
-            "max_completion_tokens": 700,
+            "max_completion_tokens": 2000,  # reasoning models spend tokens thinking before the JSON
         }
         if model.startswith("openai/gpt-oss"):
             body["reasoning_effort"] = "low"
-        resp = httpx.post(
-            GROQ_URL,
-            headers={"Authorization": f"Bearer {key}"},
-            json=body,
-            timeout=90.0,
-        )
+        resp = None
+        for attempt in range(6):  # the free tier is ~8000 tokens/minute: wait out 429s instead of failing
+            resp = httpx.post(GROQ_URL, headers={"Authorization": f"Bearer {key}"}, json=body, timeout=90.0)
+            if resp.status_code == 400 and "response_format" in body:  # JSON mode can yield empty output
+                body.pop("response_format")
+                continue
+            if resp.status_code != 429:
+                break
+            time.sleep(min(60.0, float(resp.headers.get("retry-after", 8 * (attempt + 1)))))
+        assert resp is not None
         resp.raise_for_status()
         body = resp.json()
         usage = body.get("usage", {})
@@ -219,23 +241,30 @@ def transformers_backend(label: str, model_path: str, adapter: str | None = None
     except ImportError as exc:
         raise BackendUnavailable(f"transformers/torch not installed ({exc})") from exc
     try:
+        device = "cuda" if torch.cuda.is_available() else "cpu"
         tok = AutoTokenizer.from_pretrained(model_path)
-        model: Any = AutoModelForCausalLM.from_pretrained(model_path)
+        dtype = torch.float16 if device == "cuda" else torch.float32
+        model: Any
+        try:  # transformers >= 4.56 / 5.x call it `dtype`; older releases only know `torch_dtype`
+            model = AutoModelForCausalLM.from_pretrained(model_path, dtype=dtype).to(device)  # type: ignore[arg-type]
+        except TypeError:
+            model = AutoModelForCausalLM.from_pretrained(model_path, torch_dtype=dtype).to(device)  # type: ignore[arg-type]
         if adapter:
             from peft import PeftModel
 
-            model = PeftModel.from_pretrained(model, adapter)
+            model = PeftModel.from_pretrained(model, adapter).to(device)
+        model.eval()
     except Exception as exc:
         raise BackendUnavailable(f"could not load {adapter or model_path}: {exc}") from exc
 
     def gen(messages: list[dict[str, str]]) -> Generation:
         t0 = time.perf_counter()
         prompt = tok.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
-        inputs = tok(prompt, return_tensors="pt")
+        inputs = tok(prompt, return_tensors="pt").to(device)
         with torch.no_grad():
-            out = model.generate(**inputs, max_new_tokens=200, do_sample=False)
-        text = str(tok.decode(out[0][inputs["input_ids"].shape[1] :], skip_special_tokens=True))
-        return Generation(text, (time.perf_counter() - t0) * 1000, cost_usd=None)
+            out = model.generate(**inputs, max_new_tokens=220, do_sample=False)
+        text = tok.decode(out[0][inputs["input_ids"].shape[1] :], skip_special_tokens=True)
+        return Generation(str(text), (time.perf_counter() - t0) * 1000, cost_usd=None)
 
     return Backend(label, gen)
 
@@ -299,8 +328,9 @@ def evaluate(
             failure = choose_failure_example(preds)
     for key, reason in unavailable.items():
         models[key] = {"status": "not_measured", "reason": reason}
+    all_ok = all(m.get("status") == "measured" for m in models.values())
     return {
-        "status": "measured" if not unavailable else "partial",
+        "status": ("measured" if all_ok else "partial") if not unavailable else "partial",
         "generated_at": datetime.now(UTC).isoformat(),
         "label_quality": label_quality,
         "test_rows": len(rows),

@@ -178,3 +178,86 @@ async def test_llm_503_also_yields_marked_fallback(groq: GroqMock) -> None:
     groq.responder = lambda body: httpx.Response(503, json={})
     estimate, call = await run_estimator(SMALL_IDEA, PROFILE)
     assert call.fallback and estimate["method"] == "heuristic-v1"
+
+
+# ------------------------------------------------------------------ duplicate/risk false positives
+FLAKY_IDEA = (
+    "A GitHub Actions tool that detects flaky tests across reruns and quarantines them, aimed at small "
+    "teams whose CI logs are noisy."
+)
+COMPANY_ONLY = ev(
+    7, "Some people say OpenAI is a decent alternative for summarising anything, including CI logs."
+)
+TRUE_DUP = ev(
+    8, "BuildPulse is an existing tool that already detects flaky tests across reruns and quarantines them."
+)
+
+
+def test_company_name_in_evidence_is_not_a_duplicate() -> None:
+    assert detect_duplicate(FLAKY_IDEA, [COMPANY_ONLY])["duplicate_product"] is None
+    assert scan(FLAKY_IDEA, [COMPANY_ONLY])["duplicate_product"] is None
+
+
+def test_true_duplicate_named_product_with_core_feature_overlap() -> None:
+    dup = detect_duplicate(FLAKY_IDEA, [COMPANY_ONLY, TRUE_DUP])
+    assert dup == {"duplicate_product": "BuildPulse", "evidence_ids": ["card_8#c0"]}
+
+
+async def test_llm_judge_confirms_and_rejects_duplicates(groq: GroqMock) -> None:
+    from services.agents.src.risk import scan_async
+
+    groq.responder = lambda body: completion(
+        {"duplicate": True, "product": "BuildPulse", "reason": "same features", "evidence_id": "card_8#c0"}
+    )
+    res = await scan_async(FLAKY_IDEA, [TRUE_DUP])
+    assert res["duplicate_product"] == "BuildPulse" and res["method"] == "llm-judge"
+    assert len(res["calls"]) == 1 and res["calls"][0]["tokens_in"] > 0  # judge usage is reported
+    groq.responder = lambda body: completion(
+        {"duplicate": True, "product": "OpenAI", "reason": "x", "evidence_id": "card_8#c0"}
+    )
+    assert (await scan_async(FLAKY_IDEA, [TRUE_DUP]))["duplicate_product"] is None  # company is not a product
+    groq.responder = lambda body: completion(
+        {"duplicate": False, "product": "", "reason": "partial overlap", "evidence_id": ""}
+    )
+    assert (await scan_async(FLAKY_IDEA, [TRUE_DUP]))["duplicate_product"] is None
+    groq.responder = lambda body: httpx.Response(500, json={})  # judge down: conservative rule still finds it
+    assert (await scan_async(FLAKY_IDEA, [TRUE_DUP]))["duplicate_product"] == "BuildPulse"
+
+
+async def test_risk_blocker_needs_genuine_evidence_quote(groq: GroqMock) -> None:
+    from services.agents.src.risk import scan_async
+
+    relevant = ev(1, "Startup was sued and fined after scraping customer emails for lead lists.")
+    idea = "A lead list tool that scrapes customer emails"
+    groq.responder = lambda body: completion({"blocker": False, "reason": "not about it", "evidence_id": ""})
+    assert (await scan_async(idea, [relevant]))["risk_blocker"] is None
+    groq.responder = lambda body: completion(
+        {"blocker": True, "reason": "sued for scraping emails", "evidence_id": "card_1#c0"}
+    )
+    res = await scan_async(idea, [relevant])
+    assert res["risk_blocker"] and res["risk_evidence_ids"] == ["card_1#c0"]
+
+
+def test_acronyms_and_generic_terms_are_not_products() -> None:
+    json_quote = ev(
+        5,
+        "A surprising amount was just passing tests, repetitive logs, huge JSON responses. "
+        "I tried some existing tools that address flaky tests across reruns.",
+    )
+    assert detect_duplicate(FLAKY_IDEA, [json_quote])["duplicate_product"] is None
+
+
+def test_product_listing_with_strong_feature_overlap_is_a_duplicate_without_incumbent_cue() -> None:
+    idea = "A tool that tests AI agents across workflows, tools and actions for agent assurance teams"
+    listing = EvidenceItem(
+        evidence_id="card_9#c0",
+        card_id="card_9",
+        quote="Rook for Agent Assurance. Test your AI agents across workflows, tools and actions.",
+        source="producthunt",
+        url="https://x/9",
+    )
+    assert detect_duplicate(idea, [listing]) == {"duplicate_product": "Rook", "evidence_ids": ["card_9#c0"]}
+    off_topic = "A recipe sharing community for cooks"
+    assert detect_duplicate(off_topic, [listing])["duplicate_product"] is None
+    hn = listing.model_copy(update={"source": "hackernews"})  # a forum post is not a product listing
+    assert detect_duplicate(idea, [hn])["duplicate_product"] is None

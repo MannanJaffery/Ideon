@@ -1,0 +1,16 @@
+eval/results/retrieval_baseline.json  (generated 2026-12-05T10:15:14.843646+00:00 by python -m eval.retrieval.snapshot_eval)
+snapshot: data/snapshots/cards.jsonl  sha256 94659c4236ac751e...
+gate: hashed+bm25+lexical  metric=recall_at_5  tolerance=0.02
+
+config: hashed+bm25+lexical   (embedder=hashed-bow-256, reranker=lexical-fusion, cards=2740)
+  recall@5   = 0.9
+  MRR@5      = 0.8111
+  n_queries  = 30
+  misses (3):
+    - speed up java virtual machine performance
+    - agentic ai to manage patents and trademarks for companies
+    - partnership and affiliate referral program management platform
+
+config: fastembed
+  status = not_measured
+  reason = ValueError: Could not load model BAAI/bge-small-en-v1.5 from any source.
