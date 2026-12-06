@@ -7,6 +7,8 @@ COPY services/ui/ ./
 RUN npm run build
 
 FROM nginxinc/nginx-unprivileged:1.27.3-alpine
+USER root
+RUN apk upgrade --no-cache
 COPY --from=build /app/dist /usr/share/nginx/html
 COPY services/ui/nginx.conf.template /etc/nginx/ideon.conf.template
 COPY services/ui/docker-entrypoint.sh /docker-entrypoint-ideon.sh
