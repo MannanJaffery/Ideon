@@ -39,7 +39,7 @@ from services.orchestrator.src.state import RunStatus
 from services.orchestrator.tests.conftest import PROFILE, World, new_validate_run
 from services.scorer.src import main as scorer_main
 from services.scorer.src.main import app as scorer_app
-from services.scouts.src.connectors import run_scout
+from services.scouts.src.connectors import run_scout, run_sources
 from services.scouts.src.main import app as scouts_app
 from services.verdict.src.config import VerdictConfig
 from services.verdict.src.engine import VerdictInput, evaluate_verdict
@@ -148,7 +148,9 @@ def test_scorer_service_invalid_json_triggers_retry_and_logged_fallback() -> Non
     client = TestClient(scorer_app)
     bad = load_fixture("groq_invalid_json")["responses"][0]["choices"][0]["message"]["content"]
     before = dict(scorer_main._metrics)  # noqa: SLF001
-    with patch("services.scorer.src.main._local_lora_infer", return_value=bad):
+    with patch("services.scorer.src.main._primary_infer", return_value=bad), patch(
+        "services.scorer.src.main._groq_score", new=AsyncMock(return_value=None)
+    ):
         resp = client.post(
             "/score",
             json={
@@ -161,7 +163,8 @@ def test_scorer_service_invalid_json_triggers_retry_and_logged_fallback() -> Non
     assert resp.status_code == 200
     assert scorer_main._metrics["retries"] == before["retries"] + 1  # noqa: SLF001
     assert scorer_main._metrics["fallbacks"] == before["fallbacks"] + 1  # noqa: SLF001
-    assert "groq/" in resp.json()["model"]
+    # hosted fallback unavailable -> honest heuristic baseline, never a fabricated Groq score
+    assert resp.json()["model"].startswith("heuristic-baseline")
 
 
 # ====================================================================================================
@@ -170,7 +173,9 @@ def test_scorer_service_invalid_json_triggers_retry_and_logged_fallback() -> Non
 def _scout_fetch_with_timeouts() -> Any:
     fx = load_fixture("tool_timeout")
 
-    async def fake_fetch(_client: Any, url: str, headers: dict[str, str] | None = None) -> str:
+    async def fake_fetch(
+        _client: Any, url: str, headers: dict[str, str] | None = None, **_kw: Any
+    ) -> str:
         if url in fx["timeouts"]:
             raise httpx.ReadTimeout("Simulated M5 timeout")
         if "api.github.com" in url:
@@ -182,19 +187,20 @@ def _scout_fetch_with_timeouts() -> Any:
 
 def test_scouts_keep_going_when_one_source_times_out_and_report_the_error() -> None:
     client = TestClient(scouts_app)
-    with patch("services.scouts.src.main.run_scout", new=_run_scout_with(_scout_fetch_with_timeouts())):
+    with patch("services.scouts.src.main.run_sources", new=_run_sources_with(_scout_fetch_with_timeouts())):
         resp = client.post("/scout", json={"sources": ["hackernews", "github"], "limit": 5, "ingest": False})
     assert resp.status_code == 200
     data = resp.json()
     assert data["fetched"] == 2 and data["ingested"] == 0  # the GitHub cards survived
-    assert data["errors"] == {"hackernews": "Simulated M5 timeout"}
+    assert data["errors"] == {"hackernews": "ReadTimeout: Simulated M5 timeout"}
 
 
 def test_scouts_return_a_structured_502_when_every_source_times_out() -> None:
     client = TestClient(scouts_app)
-    with patch("services.scouts.src.main.run_scout", new=_run_scout_with(_scout_fetch_with_timeouts())):
+    with patch("services.scouts.src.main.run_sources", new=_run_sources_with(_scout_fetch_with_timeouts())):
         resp = client.post("/scout", json={"sources": ["hackernews"], "limit": 5, "ingest": False})
-    assert resp.status_code == 502 and resp.json()["detail"] == {"hackernews": "Simulated M5 timeout"}
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == {"hackernews": "ReadTimeout: Simulated M5 timeout"}
 
 
 async def test_connector_primitive_raises_but_the_scout_service_wraps_it() -> None:
@@ -205,10 +211,10 @@ async def test_connector_primitive_raises_but_the_scout_service_wraps_it() -> No
     assert [c.source for c in cards] == ["github", "github"]
 
 
-def _run_scout_with(fetch: Any) -> Any:
-    async def _run(source: str, query: str = "", limit: int = 20) -> Any:
+def _run_sources_with(fetch: Any) -> Any:
+    async def _run(sources: list[str], query: str = "", limit: int = 20, **kwargs: Any) -> Any:
         with patch("services.scouts.src.connectors._fetch_via_m5", new=fetch):
-            return await run_scout(source, query=query, limit=limit)
+            return await run_sources(sources, query=query, limit=limit, **kwargs)
 
     return _run
 
