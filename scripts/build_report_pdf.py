@@ -140,6 +140,66 @@ def figure(caption: str, rel: str) -> object:
     return KeepTogether([Image(str(path), width=width, height=height), Paragraph(inline(caption), cap)])
 
 
+def cover_page() -> list:
+    title_s = ParagraphStyle(
+        "cover_title", parent=H1, fontSize=22, leading=27, alignment=1, textColor=colors.HexColor("#1e1b4b")
+    )
+    sub_s = ParagraphStyle(
+        "cover_sub", parent=BODY, fontSize=12, leading=16, alignment=1, textColor=colors.HexColor("#4338ca")
+    )
+    meta_s = ParagraphStyle("cover_meta", parent=BODY, fontSize=10.5, leading=15, alignment=1)
+    box_s = ParagraphStyle("cover_box", parent=BODY, fontSize=10, leading=14, alignment=1)
+    members_table = Table(
+        [
+            [
+                Paragraph("<b>Team Member</b>", box_s),
+                Paragraph("<b>Roll Number</b>", box_s),
+                Paragraph("<b>GitHub Account</b>", box_s),
+            ],
+            [
+                Paragraph("Abdul Mannan", box_s),
+                Paragraph("i24-3038", box_s),
+                Paragraph("MannanJaffery", box_s),
+            ],
+            [
+                Paragraph("Zain Sheraz", box_s),
+                Paragraph("i24-3115", box_s),
+                Paragraph("zain10sheraz", box_s),
+            ],
+        ],
+        colWidths=[60 * mm, 45 * mm, 55 * mm],
+    )
+    members_table.setStyle(
+        TableStyle(
+            [
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#e0e7ff")),
+                ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#94a3b8")),
+                ("TOPPADDING", (0, 0), (-1, -1), 6),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+            ]
+        )
+    )
+    return [
+        Spacer(1, 38 * mm),
+        Paragraph("CS4032 Software Construction and Development", sub_s),
+        Spacer(1, 6 * mm),
+        Paragraph("<b>Ideon: Multi-Agent Go / No-Go Validator for Student Project Ideas</b>", title_s),
+        Spacer(1, 14 * mm),
+        Paragraph("<b>Project Team Members</b>", meta_s),
+        Spacer(1, 4 * mm),
+        members_table,
+        Spacer(1, 16 * mm),
+        Paragraph("Department of Computer Science", meta_s),
+        Paragraph("December 2026", meta_s),
+        Spacer(1, 6 * mm),
+        Paragraph(
+            "Repository: <font face='Courier' size='9'>https://github.com/MannanJaffery/Ideon</font>",
+            meta_s,
+        ),
+        PageBreak(),
+    ]
+
+
 def build() -> None:
     story: list = []
     pending: list[list[str]] = []
@@ -160,7 +220,9 @@ def build() -> None:
         if not line:
             continue
         img = re.match(r"!\[(.*)\]\((.+)\)$", line)
-        if line == "{{PAGE_BREAK}}":
+        if line == "{{COVER_PAGE}}":
+            story.extend(cover_page())
+        elif line == "{{PAGE_BREAK}}":
             story.append(PageBreak())
         elif img:
             story.append(figure(img.group(1), img.group(2)))

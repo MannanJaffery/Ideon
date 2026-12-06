@@ -1,3 +1,4 @@
+{{COVER_PAGE}}
 # Ideon: a multi-agent Go / No-Go validator for student project ideas
 CS4032 Semester Project Report. Authors: **Abdul Mannan** (`i24-3038`, GitHub: `MannanJaffery`) and **Zain Sheraz** (`i24-3115`, GitHub: `zain10sheraz`). Repository: `https://github.com/MannanJaffery/Ideon` (`main` branch).
 
@@ -115,8 +116,27 @@ Captions state what each image shows. Images of terminal output are renderings o
 ![Figure 26b. Jenkins build #3 Pipeline Steps view showing the failed build stage and skipped downstream stages.](docs/screenshots/jenkins-03-failed-build-steps.png)
 ![Figure 27. Jenkins build #3 post-failure step: rollback found no previous revision because nothing had been deployed.](docs/screenshots/jenkins-03-failed-rollback.png)
 
-## Appendix: AI use and contribution
-The code, tests, manifests and documentation were produced with AI coding assistants (Claude Code and Antigravity) under the authors' direction; `docs/ai-usage-log.md` records what was asked and checked. Design decisions are in `docs/decisions/001-004`.
+## Appendix B: AI Usage Log
+All production code, tests, manifests, and documentation were produced with AI coding assistants (Claude Code and Antigravity) under the authors' direction (`docs/ai-usage-log.md`).
+
+| Date | Tool | What was asked for | What the authors changed / checked | Why |
+| --- | --- | --- | --- | --- |
+| 2026-12-04 | Antigravity | Architecture plan and module layout (M1–M14) | Grouped M8/M9/M12 into `services/agents` and M6/M6i/M7 into `services/kb` (ADR-003) | Fewer containers for a laptop cluster |
+| 2026-12-05 | Antigravity | Shared Pydantic schemas and M11 verdict engine | Checked Section 5.4 worked example against unit tests | Deterministic behaviour as specified |
+| 2026-12-05 | Claude Code | Backend hardening (orchestrator SSE/budgets, gateway auth, critic/scorer fallbacks) | Reviewed via unit, integration, and end-to-end runs | Replace first-pass implementations |
+| 2026-12-05 | Claude Code | Data/ML: 2,740-card snapshot, retrieval eval, verdict tuning, fine-tuning scripts | 120 test rows later human-reviewed in `review_checklist.csv` | Ground-truth review & offline eval |
+| 2026-12-05 | Claude Code | React UI (Discover, Validate, VerdictCard, Challenge, History, Compare, Ops) | Verified with 45 Vitest + 4 Playwright checks | Interactive user interface |
+| 2026-12-05 | Claude Code | Platform (Dockerfiles, Compose, K8s, GitHub Actions, Jenkinsfile, docs) | Verified on Docker Desktop K8s, local Jenkins, and GitHub Actions | Reproducible deployment & CI/CD |
+
+## Appendix C: Design Decision Records (ADRs)
+Full records are in `docs/decisions/001-004`.
+
+- **ADR-001 (Hybrid Search + Reranker, M6)**: Accepted. Combines BM25 + dense vectors via RRF (`k = 60`) and lexical reranking (`KB_RERANK=cross-encoder` optional). Measured **Recall@5 = 0.90, MRR@5 = 0.8111** on 2,740 cards / 30 queries (`hashed-bow-256`).
+- **ADR-002 (Deterministic Verdict Engine, M11)**: Accepted. Zero LLM calls in `services/verdict`; enforces 4 hard gates, goal-weighted scoring, `T_go`/`T_no`/`floor` thresholds, confidence abstention, `+/-20%` weight & `+/-1` score sensitivity, and what-if search.
+- **ADR-003 (Modular 9-Service + UI Layout)**: Accepted. Groups M8/M9/M12 into `services/agents` and M6/M6i/M7 into `services/kb` (10 total images) so laptop K8s stays lightweight while keeping M5 internet egress isolation and M11 determinism enforceable per pod.
+- **ADR-004 (Async Runs, SSE & Durable State, M3)**: Accepted. `POST /validate` returns `run_id` immediately; `GET /runs/{id}/events` streams sequenced SSE with `Last-Event-ID` replay; run state persists in Redis / `STATE_DIR` PVC for pod-restart recovery.
+
+## Appendix D: Team Contribution & Sign-Off Table
 
 | Metric / Area | Abdul Mannan (`i24-3038`, `MannanJaffery`) | Zain Sheraz (`i24-3115`, `zain10sheraz`) |
 | --- | --- | --- |
