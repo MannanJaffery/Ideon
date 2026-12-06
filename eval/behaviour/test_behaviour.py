@@ -57,23 +57,98 @@ AGENT_PROFILE = StudentProfile(
     goal=GoalType.PORTFOLIO,
 )
 
-def test_behaviour_invalid_json_triggers_retry_and_fallback() -> None:
-    from ideon_schemas import DimensionName, DimensionScore
 
-    hosted = DimensionScore(
-        dimension=DimensionName.DEMAND_PAIN,
-        score=3.0,
-        confidence=0.7,
-        evidence_ids=["card_1#c0"],
-        reason="hosted fallback",
-        rubric_version="demand_pain@v3",
-        model="groq/llama-3.3-70b-versatile",
+def evidence_pool(n: int = 4) -> list[EvidenceItem]:
+    quotes = [
+        "CI logs are noisy and slow to inspect for small teams.",
+        "Flaky tests waste hours every week and nobody trusts red builds.",
+        "Manual triage of failing builds is tedious and frustrating.",
+        "Existing alternatives are hard to configure.",
+    ]
+    return [
+        EvidenceItem(
+            evidence_id=f"card_{i}#c0",
+            card_id=f"card_{i}",
+            quote=quotes[i % len(quotes)],
+            source=("github", "hackernews")[i % 2],
+            url=f"https://example.com/{i}",
+        )
+        for i in range(n)
+    ]
+
+
+def recorded_groq(monkeypatch: pytest.MonkeyPatch, fixture: str) -> list[dict[str, Any]]:
+    """Serve the fixture's chat completions in order; returns the list of captured request bodies."""
+    replies = list(load_fixture(fixture)["responses"])
+    seen: list[dict[str, Any]] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        seen.append(json.loads(request.content))
+        return httpx.Response(200, json=replies[min(len(seen) - 1, len(replies) - 1)])
+
+    monkeypatch.setenv("GROQ_API_KEY", "fixture-key-not-real")
+    monkeypatch.setattr(
+        llm, "http_client", lambda timeout=45.0: httpx.AsyncClient(transport=httpx.MockTransport(handle))
     )
+    return seen
+
+
+# ====================================================================================================
+# 1. Invalid JSON -> retry once -> fallback logged
+# ====================================================================================================
+async def test_invalid_json_is_retried_exactly_once_and_a_valid_retry_is_used(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen = recorded_groq(monkeypatch, "groq_retry_then_valid")
+    before = dict(llm.STATS)
+    ideas, call = await run_ideator(AGENT_PROFILE, "devtools", [], evidence_pool())
+
+    assert len(seen) == 2  # initial attempt + exactly one retry
+    assert "not valid JSON" in seen[1]["messages"][-1]["content"]
+    assert call.retries == 1 and not call.fallback and call.agent == "ideator"
+    assert (call.tokens_in, call.tokens_out) == (800 + 880, 20 + 120)  # both attempts are accounted
+    assert [i.title for i in ideas] == ["CI log triage assistant"]
+    assert llm.STATS["llm_retries"] == before["llm_retries"] + 1
+    assert llm.STATS["fallbacks"] == before["fallbacks"]
+
+
+async def test_invalid_json_twice_falls_back_and_the_fallback_is_recorded_everywhere(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen = recorded_groq(monkeypatch, "groq_invalid_json")
+    before = dict(llm.STATS)
+    ideas, call = await run_ideator(AGENT_PROFILE, "devtools", [], evidence_pool())
+
+    assert len(seen) == 2  # never a third attempt
+    assert call.agent == "ideator-offline" and call.offline and call.fallback
+    assert call.model == llm.OFFLINE_MODEL and call.error and "invalid model output" in call.error
+    assert llm.STATS["fallbacks"] == before["fallbacks"] + 1
+    assert llm.STATS["llm_invalid_output"] == before["llm_invalid_output"] + 2
+    assert ideas and all(i.origin == "offline" for i in ideas)  # clearly marked, never claimed as LLM
+    pool_ids = {e.evidence_id for e in evidence_pool()}
+    assert all(set(i.evidence_ids) <= pool_ids for i in ideas)  # fallback still cites real evidence
+
+    # ...and the endpoint reports it so the orchestrator can log it as a fallback event
+    client = TestClient(agents_app)
+    seen.clear()
+    resp = client.post(
+        "/ideate",
+        json={
+            "profile": AGENT_PROFILE.model_dump(mode="json"),
+            "niche_wish": "devtools",
+            "evidence": [e.model_dump(mode="json") for e in evidence_pool()],
+        },
+    )
+    body = resp.json()
+    assert body["calls"][0]["fallback"] is True and body["usage"]["fallbacks"] == 1
+    assert "ideon_agents_llm_invalid_output_total" in client.get("/metrics").text
+
+
+def test_scorer_service_invalid_json_triggers_retry_and_logged_fallback() -> None:
     client = TestClient(scorer_app)
-    with (
-        patch("services.scorer.src.main._primary_infer", return_value="{bad json"),
-        patch("services.scorer.src.main._groq_score", new=AsyncMock(return_value=hosted)),
-    ):
+    bad = load_fixture("groq_invalid_json")["responses"][0]["choices"][0]["message"]["content"]
+    before = dict(scorer_main._metrics)  # noqa: SLF001
+    with patch("services.scorer.src.main._local_lora_infer", return_value=bad):
         resp = client.post(
             "/score",
             json={

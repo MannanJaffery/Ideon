@@ -31,7 +31,9 @@ PROFILE = StudentProfile(
 
 
 def scores(values: dict[DimensionName, float] | float, conf: float = 0.8) -> list[DimensionScore]:
-    vals = dict.fromkeys(DimensionName, values) if isinstance(values, float) else values
+    vals: dict[DimensionName, float] = (
+        {d: values for d in DimensionName} if isinstance(values, float) else values
+    )
     return [
         DimensionScore(
             dimension=d,

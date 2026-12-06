@@ -220,7 +220,7 @@ def transformers_backend(label: str, model_path: str, adapter: str | None = None
         raise BackendUnavailable(f"transformers/torch not installed ({exc})") from exc
     try:
         tok = AutoTokenizer.from_pretrained(model_path)
-        model = AutoModelForCausalLM.from_pretrained(model_path)
+        model: Any = AutoModelForCausalLM.from_pretrained(model_path)
         if adapter:
             from peft import PeftModel
 
@@ -234,7 +234,7 @@ def transformers_backend(label: str, model_path: str, adapter: str | None = None
         inputs = tok(prompt, return_tensors="pt")
         with torch.no_grad():
             out = model.generate(**inputs, max_new_tokens=200, do_sample=False)
-        text = tok.decode(out[0][inputs["input_ids"].shape[1] :], skip_special_tokens=True)
+        text = str(tok.decode(out[0][inputs["input_ids"].shape[1] :], skip_special_tokens=True))
         return Generation(text, (time.perf_counter() - t0) * 1000, cost_usd=None)
 
     return Backend(label, gen)
