@@ -1,0 +1,302 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tool-layer
+  namespace: idea-validator
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: tool-layer
+  template:
+    metadata:
+      labels:
+        app: tool-layer
+    spec:
+      securityContext:
+        runAsNonRoot: true
+      containers:
+        - name: tool-layer
+          image: localhost:5000/ideon-tool-layer:v1
+          ports:
+            - containerPort: 8002
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 8002
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8002
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: tool-layer
+  namespace: idea-validator
+spec:
+  selector:
+    app: tool-layer
+  ports:
+    - port: 8002
+      targetPort: 8002
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kb
+  namespace: idea-validator
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: kb
+  template:
+    metadata:
+      labels:
+        app: kb
+    spec:
+      securityContext:
+        runAsNonRoot: true
+      containers:
+        - name: kb
+          image: localhost:5000/ideon-kb:v1
+          ports:
+            - containerPort: 8003
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 8003
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8003
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 250m
+              memory: 256Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kb
+  namespace: idea-validator
+spec:
+  selector:
+    app: kb
+  ports:
+    - port: 8003
+      targetPort: 8003
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agents
+  namespace: idea-validator
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: agents
+  template:
+    metadata:
+      labels:
+        app: agents
+    spec:
+      securityContext:
+        runAsNonRoot: true
+      containers:
+        - name: agents
+          image: localhost:5000/ideon-agents:v1
+          ports:
+            - containerPort: 8004
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 8004
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8004
+          resources:
+            requests:
+              cpu: 50m
+              memory: 96Mi
+            limits:
+              cpu: 200m
+              memory: 192Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: agents
+  namespace: idea-validator
+spec:
+  selector:
+    app: agents
+  ports:
+    - port: 8004
+      targetPort: 8004
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: scorer
+  namespace: idea-validator
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: scorer
+  template:
+    metadata:
+      labels:
+        app: scorer
+    spec:
+      securityContext:
+        runAsNonRoot: true
+      containers:
+        - name: scorer
+          image: localhost:5000/ideon-scorer:v1
+          ports:
+            - containerPort: 8005
+          envFrom:
+            - secretRef:
+                name: ideon-secrets
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 8005
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8005
+          resources:
+            requests:
+              cpu: 50m
+              memory: 96Mi
+            limits:
+              cpu: 250m
+              memory: 256Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: scorer
+  namespace: idea-validator
+spec:
+  selector:
+    app: scorer
+  ports:
+    - port: 8005
+      targetPort: 8005
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: orchestrator
+  namespace: idea-validator
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: orchestrator
+  template:
+    metadata:
+      labels:
+        app: orchestrator
+    spec:
+      securityContext:
+        runAsNonRoot: true
+      containers:
+        - name: orchestrator
+          image: localhost:5000/ideon-orchestrator:v1
+          ports:
+            - containerPort: 8001
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 8001
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8001
+          resources:
+            requests:
+              cpu: 50m
+              memory: 96Mi
+            limits:
+              cpu: 200m
+              memory: 192Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: orchestrator
+  namespace: idea-validator
+spec:
+  selector:
+    app: orchestrator
+  ports:
+    - port: 8001
+      targetPort: 8001
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agentops
+  namespace: idea-validator
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: agentops
+  template:
+    metadata:
+      labels:
+        app: agentops
+    spec:
+      securityContext:
+        runAsNonRoot: true
+      containers:
+        - name: agentops
+          image: localhost:5000/ideon-agentops:v1
+          ports:
+            - containerPort: 8007
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 8007
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8007
+          resources:
+            requests:
+              cpu: 25m
+              memory: 64Mi
+            limits:
+              cpu: 150m
+              memory: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: agentops
+  namespace: idea-validator
+spec:
+  selector:
+    app: agentops
+  ports:
+    - port: 8007
+      targetPort: 8007

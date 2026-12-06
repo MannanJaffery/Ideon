@@ -1,0 +1,99 @@
+{
+  "description": "Canonical idea card stored in M6 Knowledge Base.",
+  "properties": {
+    "id": {
+      "examples": [
+        "card_8f21"
+      ],
+      "minLength": 1,
+      "title": "Id",
+      "type": "string"
+    },
+    "name": {
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+    },
+    "summary": {
+      "minLength": 1,
+      "title": "Summary",
+      "type": "string"
+    },
+    "problem": {
+      "default": "",
+      "title": "Problem",
+      "type": "string"
+    },
+    "customer": {
+      "default": "",
+      "title": "Customer",
+      "type": "string"
+    },
+    "niche_tags": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Niche Tags",
+      "type": "array"
+    },
+    "stage": {
+      "default": "unknown",
+      "title": "Stage",
+      "type": "string"
+    },
+    "funding_usd": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Funding Usd"
+    },
+    "source": {
+      "examples": [
+        "hackernews",
+        "yc",
+        "github",
+        "producthunt",
+        "reddit"
+      ],
+      "minLength": 1,
+      "title": "Source",
+      "type": "string"
+    },
+    "url": {
+      "minLength": 1,
+      "title": "Url",
+      "type": "string"
+    },
+    "published_at": {
+      "default": "",
+      "title": "Published At",
+      "type": "string"
+    },
+    "fetched_at": {
+      "title": "Fetched At",
+      "type": "string"
+    },
+    "text": {
+      "minLength": 1,
+      "title": "Text",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "name",
+    "summary",
+    "source",
+    "url",
+    "text"
+  ],
+  "title": "IdeaCard",
+  "type": "object"
+}

@@ -1,0 +1,27 @@
+dimension: demand_pain
+version: 3
+scale: 0-5
+anchors:
+  5: "Five or more independent sources on 2+ platforms show the same recurring problem, with growth in the last 6 months."
+  4: "Four+ independent sources on 2+ platforms show a clear recurring pain."
+  3: "Two or three sources show the problem, no clear growth."
+  2: "Two weak or niche mentions without strong urgency."
+  1: "A single weak or old mention."
+  0: "No evidence of the problem."
+features:
+  - n_sources
+  - n_platforms
+  - complaint_count
+  - trend_growth
+output_schema: score, confidence, evidence_ids, reason
+examples:
+  - input: "IDEA: Async code review bot for solo devs. EVIDENCE: [card_101#c0] 4 HN threads, [card_205#c1] GitHub issue upvotes, [card_309#c0] Reddit r/devops pain."
+    expected:
+      score: 4.5
+      confidence: 0.85
+      evidence_ids: ["card_101#c0", "card_205#c1", "card_309#c0"]
+  - input: "IDEA: Niche fax-to-blockchain bridge. EVIDENCE: [card_901#c0] Single 2021 joke post."
+    expected:
+      score: 1.0
+      confidence: 0.65
+      evidence_ids: ["card_901#c0"]

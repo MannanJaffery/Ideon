@@ -1,0 +1,149 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-ideon}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ideon_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-ideon}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ideon"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+
+  qdrant:
+    image: qdrant/qdrant:v1.12.1
+    ports:
+      - "6333:6333"
+    volumes:
+      - qdrant_data:/qdrant/storage
+
+  verdict:
+    build:
+      context: .
+      dockerfile: services/verdict/Dockerfile
+    ports:
+      - "8006:8006"
+
+  tool-layer:
+    build:
+      context: .
+      dockerfile: services/tool-layer/Dockerfile
+    ports:
+      - "8002:8002"
+
+  scouts:
+    build:
+      context: .
+      dockerfile: services/scouts/Dockerfile
+    environment:
+      TOOL_LAYER_URL: http://tool-layer:8002
+      KB_URL: http://kb:8003
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+    ports:
+      - "8008:8008"
+    depends_on:
+      - tool-layer
+      - kb
+
+  kb:
+    build:
+      context: .
+      dockerfile: services/kb/Dockerfile
+    environment:
+      QDRANT_URL: http://qdrant:6333
+    ports:
+      - "8003:8003"
+    depends_on:
+      - qdrant
+
+  scorer:
+    build:
+      context: .
+      dockerfile: services/scorer/Dockerfile
+    environment:
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GROQ_MODEL: ${GROQ_MODEL:-llama-3.3-70b-versatile}
+    ports:
+      - "8005:8005"
+
+  agents:
+    build:
+      context: .
+      dockerfile: services/agents/Dockerfile
+    environment:
+      SCORER_URL: http://scorer:8005
+    ports:
+      - "8004:8004"
+    depends_on:
+      - scorer
+
+  agentops:
+    build:
+      context: .
+      dockerfile: services/agentops/Dockerfile
+    ports:
+      - "8007:8007"
+
+  orchestrator:
+    build:
+      context: .
+      dockerfile: services/orchestrator/Dockerfile
+    environment:
+      KB_URL: http://kb:8003
+      AGENTS_URL: http://agents:8004
+      VERDICT_URL: http://verdict:8006
+      AGENTOPS_URL: http://agentops:8007
+      SCOUTS_URL: http://scouts:8008
+    ports:
+      - "8001:8001"
+    depends_on:
+      - kb
+      - agents
+      - verdict
+      - agentops
+
+  gateway:
+    build:
+      context: .
+      dockerfile: services/gateway/Dockerfile
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-ideon}:${POSTGRES_PASSWORD:-ideon_dev_password}@postgres:5432/${POSTGRES_DB:-ideon}
+      REDIS_URL: redis://redis:6379/0
+      ORCHESTRATOR_URL: http://orchestrator:8001
+      VERDICT_URL: http://verdict:8006
+      AGENTOPS_URL: http://agentops:8007
+      JWT_SECRET: ${JWT_SECRET:-dev-secret-change-in-production-32chars}
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+      orchestrator:
+        condition: service_started
+
+  ui:
+    build:
+      context: .
+      dockerfile: services/ui/Dockerfile
+    environment:
+      API_BASE_URL: http://localhost:8000
+    ports:
+      - "3000:8080"
+    depends_on:
+      - gateway
+
+volumes:
+  pg_data:
+  qdrant_data:

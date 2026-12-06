@@ -1,0 +1,20 @@
+dimension: differentiation
+version: 3
+scale: 0-5
+anchors:
+  5: "Clear architectural or workflow gap that existing products explicitly fail to address."
+  4: "Strong wedge feature backed by multiple user complaints against incumbents."
+  3: "Meaningful improvement in UX, speed, or target persona over existing tools."
+  2: "Minor feature tweak; easily copied by existing players."
+  1: "Mostly cosmetic rebrand of an existing product."
+  0: "Identical clone with no novel value."
+features:
+  - gap_mentions
+  - feature_overlap_ratio
+output_schema: score, confidence, evidence_ids, reason
+examples:
+  - input: "IDEA: Deterministic verdict engine on top of RAG evidence. EVIDENCE: [card_512#c1] Users complain LLM judges drift and hallucinate."
+    expected:
+      score: 4.0
+      confidence: 0.80
+      evidence_ids: ["card_512#c1"]

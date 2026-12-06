@@ -1,0 +1,21 @@
+dimension: competition
+version: 3
+scale: 0-5
+anchors:
+  5: "Zero or only abandoned/tiny competitors; clear room to enter."
+  4: "One or two small competitors with obvious gaps or poor UX."
+  3: "Several competitors exist, but none dominate the target student/niche segment."
+  2: "Crowded market with well-funded incumbents covering most workflows."
+  1: "Dominated by free/bundled offerings from major platforms."
+  0: "Exact commodity with dozens of entrenched free tools."
+features:
+  - competitor_count
+  - funded_competitors
+  - incumbent_dominance
+output_schema: score, confidence, evidence_ids, reason
+examples:
+  - input: "IDEA: Local-first K8s NetworkPolicy visualizer. EVIDENCE: [card_410#c0] Only paid enterprise tools exist."
+    expected:
+      score: 4.0
+      confidence: 0.78
+      evidence_ids: ["card_410#c0"]

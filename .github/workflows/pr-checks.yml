@@ -1,0 +1,52 @@
+name: pr-checks
+
+on:
+  pull_request:
+    branches: [main]
+
+jobs:
+  python-tests-and-gates:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements-dev.txt pyjwt redis
+      - run: ruff check schemas services jobs eval
+      - run: mypy schemas jobs eval services/verdict services/gateway services/scouts services/kb services/scorer services/agents services/orchestrator services/agentops
+      - run: pytest schemas/tests services/verdict services/gateway services/tool-layer services/scouts services/kb services/scorer services/agents services/orchestrator -q
+      - run: pytest eval/retrieval -q
+      - run: pytest eval/behaviour -q
+
+  ui-component-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: cd services/ui && npm ci && npm test -- --run && npm run build
+
+  docker-and-trivy:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        service: [gateway, verdict, tool-layer, kb, agents, scorer, orchestrator, agentops, scouts, ui]
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t ideon-${{ matrix.service }}:${{ github.sha }} -f services/${{ matrix.service }}/Dockerfile .
+      - uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: "ideon-${{ matrix.service }}:${{ github.sha }}"
+          exit-code: "1"
+          severity: "CRITICAL"
+
+  k8s-manifest-validation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: yokawasa/action-setup-kube-tools@v0.11.1
+        with:
+          kubeconform: "0.6.7"
+      - run: kubeconform -summary -strict -ignore-missing-schemas k8s/

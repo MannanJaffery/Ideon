@@ -1,0 +1,171 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: verdict
+  namespace: idea-validator
+spec:
+  replicas: 1
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app: verdict
+  template:
+    metadata:
+      labels:
+        app: verdict
+    spec:
+      securityContext:
+        runAsNonRoot: true
+      containers:
+        - name: verdict
+          image: localhost:5000/ideon-verdict:v1
+          ports:
+            - containerPort: 8006
+          envFrom:
+            - configMapRef:
+                name: verdict-config
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 8006
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8006
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: verdict
+  namespace: idea-validator
+spec:
+  selector:
+    app: verdict
+  ports:
+    - port: 8006
+      targetPort: 8006
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gateway
+  namespace: idea-validator
+spec:
+  replicas: 1
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app: gateway
+  template:
+    metadata:
+      labels:
+        app: gateway
+    spec:
+      securityContext:
+        runAsNonRoot: true
+      containers:
+        - name: gateway
+          image: localhost:5000/ideon-gateway:v1
+          ports:
+            - containerPort: 8000
+          envFrom:
+            - secretRef:
+                name: ideon-secrets
+          env:
+            - name: REDIS_URL
+              value: redis://redis:6379/0
+            - name: ORCHESTRATOR_URL
+              value: http://orchestrator:8001
+            - name: VERDICT_URL
+              value: http://verdict:8006
+            - name: AGENTOPS_URL
+              value: http://agentops:8007
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 8000
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+          resources:
+            requests:
+              cpu: 50m
+              memory: 96Mi
+            limits:
+              cpu: 250m
+              memory: 192Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gateway
+  namespace: idea-validator
+spec:
+  selector:
+    app: gateway
+  ports:
+    - port: 8000
+      targetPort: 8000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ui
+  namespace: idea-validator
+spec:
+  replicas: 1
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app: ui
+  template:
+    metadata:
+      labels:
+        app: ui
+    spec:
+      securityContext:
+        runAsNonRoot: true
+      containers:
+        - name: ui
+          image: localhost:5000/ideon-ui:v1
+          ports:
+            - containerPort: 8080
+          env:
+            - name: API_BASE_URL
+              value: http://ideon.local/api
+          resources:
+            requests:
+              cpu: 25m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ui
+  namespace: idea-validator
+spec:
+  selector:
+    app: ui
+  ports:
+    - port: 8080
+      targetPort: 8080

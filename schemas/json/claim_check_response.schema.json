@@ -1,0 +1,48 @@
+{
+  "$defs": {
+    "ClaimCheckResult": {
+      "properties": {
+        "claim_id": {
+          "title": "Claim Id",
+          "type": "string"
+        },
+        "supported": {
+          "title": "Supported",
+          "type": "boolean"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        },
+        "verified_evidence_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Verified Evidence Ids",
+          "type": "array"
+        }
+      },
+      "required": [
+        "claim_id",
+        "supported",
+        "reason"
+      ],
+      "title": "ClaimCheckResult",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "results": {
+      "items": {
+        "$ref": "#/$defs/ClaimCheckResult"
+      },
+      "title": "Results",
+      "type": "array"
+    }
+  },
+  "required": [
+    "results"
+  ],
+  "title": "ClaimCheckResponse",
+  "type": "object"
+}

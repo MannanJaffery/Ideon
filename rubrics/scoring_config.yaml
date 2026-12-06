@@ -1,0 +1,40 @@
+version: "1.0"
+thresholds:
+  T_go: 70.0
+  T_no: 50.0
+  floor: 1.5
+  min_confidence: 0.5
+  min_evidence_sources: 3
+  min_evidence_platforms: 2
+
+weights:
+  startup:
+    demand_pain: 25
+    competition: 20
+    differentiation: 20
+    feasibility: 15
+    risk: 15
+    learning: 5
+  portfolio:
+    demand_pain: 15
+    competition: 15
+    differentiation: 15
+    feasibility: 25
+    risk: 10
+    learning: 20
+  course_project:
+    demand_pain: 10
+    competition: 10
+    differentiation: 15
+    feasibility: 35
+    risk: 10
+    learning: 20
+
+sensitivity:
+  weight_delta_pct: 0.20
+  score_delta: 1.0
+
+challenge:
+  penalty_per_objection: 0.5
+  max_penalty_per_dimension: 1.0
+  confidence_penalty: 0.1
