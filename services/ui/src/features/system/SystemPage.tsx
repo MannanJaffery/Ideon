@@ -136,7 +136,7 @@ const SCOUT_SOURCES = ["hackernews", "reddit", "github", "producthunt", "yc"];
 
 function ScoutPanel() {
   const qc = useQueryClient();
-  const [sources, setSources] = React.useState<string[]>(["hackernews", "github"]);
+  const [sources, setSources] = React.useState<string[]>(["hackernews", "github", "yc"]);
   const [limit, setLimit] = React.useState(10);
   const m = useMutation({
     mutationFn: () => api.runScout(sources, limit),
