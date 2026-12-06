@@ -1,0 +1,25 @@
+{
+  "model": "groq/openai/gpt-oss-120b",
+  "rows_requested": 10,
+  "rows_done": 10,
+  "finished": true,
+  "label_quality": "groq_draft_NOT_human_checked",
+  "row_ids": [
+    "idea_017:competition",
+    "idea_017:feasibility",
+    "idea_017:risk",
+    "idea_017:learning",
+    "idea_030:competition",
+    "idea_030:differentiation",
+    "idea_030:feasibility",
+    "idea_030:risk",
+    "idea_030:learning",
+    "idea_033:demand_pain"
+  ],
+  "metrics": {
+    "status": "failed",
+    "reason": "5/10 calls raised an error, so no quality metric is reported",
+    "first_error": "HTTPStatusError: Client error '429 Too Many Requests' for url 'https://api.groq.com/openai/v1/chat/completions'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/429",
+    "n": 10
+  }
+}

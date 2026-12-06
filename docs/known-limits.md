@@ -3,13 +3,20 @@
 What is **not** done or **not** verified, so nobody reads more into the repository than it supports.
 
 ## Data and models
-- **LoRA training ran; its evaluation is still pending.** QLoRA fine-tuning of Qwen2.5-1.5B-Instruct ran on a Colab T4
-  (124 Groq-drafted rows, 3 epochs, 24 steps, 141 s, training loss 0.98 -> 0.45; record in `jobs/finetune/train_run.json`).
-  The first evaluation in that run was **invalid**: every generation raised and the old harness reported the zeros as
-  results. The harness is fixed (errors are recorded and a run with more than 20% errors is `failed`), and
-  `eval/results/finetune_comparison.json` says `not_measured` until `notebooks/colab_eval_only.ipynb` is re-run. No
-  fine-tuned model is deployed: the scorer uses `heuristic-baseline@v1` with a Groq fallback. The adapter is kept out
-  of git (`models/`), and the training labels are Groq drafts, not human-checked.
+- **LoRA evaluation: base and fine-tuned measured, hosted not.** QLoRA fine-tuning of Qwen2.5-1.5B-Instruct ran on a
+  Colab T4 (124 Groq-drafted rows, 3 epochs, 24 steps, 141 s, training loss 0.98 -> 0.45; `jobs/finetune/train_run.json`).
+  The evaluation ran on a Kaggle T4 over 33 test rows (9 ideas); labels are Groq drafts, not human-checked. Results
+  (`eval/results/finetune_comparison.json`): base MAE 1.86, within-1 33%, valid JSON 97%, real evidence ids 30%;
+  fine-tuned MAE 1.80, within-1 39%, valid JSON 100%, real evidence ids 100%; latency 4.5 s vs 5.5 s. The gain is in
+  format and evidence grounding; the score error improvement (1.86 -> 1.80) is within noise at this sample size.
+  The hosted column (Groq `openai/gpt-oss-120b`) **failed twice and has no score**: a 33-row run stalled on HTTP 429
+  (free-tier rate limit; a second API key did not help, which suggests the limit is per account or per day), and a
+  retry on the first 10 test rows (15 s spacing, up to 4 retries per call) still returned 429 on 5 of 10 calls. The
+  harness reports no metric when more than 20% of calls error, so none is given
+  (`eval/results/groq_evaluation_result.json`; full write-up and table: `docs/finetune-evaluation.md`). A hosted score needs a day with free quota, a paid tier, or another
+  provider; it was not estimated. One failure case is recorded
+  (`idea_042`, risk: predicted 1, label 5). No fine-tuned model is deployed: the scorer uses `heuristic-baseline@v1`
+  with a Groq fallback. The adapter is kept out of git (`models/`).
 - **Human labels are pending.** `eval/labelled_set.json` holds 36 AI-drafted `proposed_verdict` labels; `human_verified`
   is 0. Verdict-tuning results are against those proposals, and no threshold was changed because of them.
 - **Reddit was not collected** (robots.txt disallow and no OAuth credentials). The snapshot covers GitHub, Hacker News,
