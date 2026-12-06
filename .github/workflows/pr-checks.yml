@@ -36,7 +36,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: docker build -t ideon-${{ matrix.service }}:${{ github.sha }} -f services/${{ matrix.service }}/Dockerfile .
-      - uses: aquasecurity/trivy-action@0.28.0
+      - uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: "ideon-${{ matrix.service }}:${{ github.sha }}"
           exit-code: "1"
