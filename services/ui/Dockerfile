@@ -6,6 +6,8 @@ COPY services/ui/ ./
 RUN npm run build
 
 FROM nginxinc/nginx-unprivileged:1.27-alpine
+USER root
+RUN apk upgrade --no-cache
 COPY --from=build /app/dist /usr/share/nginx/html
 COPY services/ui/docker-entrypoint.sh /docker-entrypoint.sh
 USER 101
