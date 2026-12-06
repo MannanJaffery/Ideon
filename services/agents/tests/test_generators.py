@@ -96,7 +96,8 @@ async def test_without_api_key_fallback_is_clearly_marked_and_grounded() -> None
 async def test_provider_http_error_falls_back(groq: GroqMock) -> None:
     groq.responder = lambda body: httpx.Response(503, json={"error": "overloaded"})
     _, call = await run_ideator(PROFILE, "devtools", [], evidence())
-    assert call.agent == "ideator-offline" and call.error.startswith("provider HTTP 503")
+    assert call.agent == "ideator-offline" and call.error is not None
+    assert call.error.startswith("provider HTTP 503")
 
 
 async def test_untrusted_evidence_is_sanitised_before_it_reaches_the_model(groq: GroqMock) -> None:

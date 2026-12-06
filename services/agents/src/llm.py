@@ -14,14 +14,13 @@ import os
 import re
 import time
 from dataclasses import asdict, dataclass, field
-from typing import Any, TypeVar
+from typing import Any
 
 import httpx
 from pydantic import BaseModel, ValidationError
 
 logger = logging.getLogger("ideon.agents.llm")
 
-T = TypeVar("T", bound=BaseModel)
 
 DEFAULT_MODEL = "openai/gpt-oss-120b"
 FALLBACK_MODEL = "openai/gpt-oss-20b"
@@ -224,7 +223,7 @@ def llm_available() -> bool:
     return bool(api_key())
 
 
-async def chat_json(
+async def chat_json[T: BaseModel](
     *,
     agent: str,
     system: str,

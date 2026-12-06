@@ -39,7 +39,7 @@ from services.orchestrator.src.state import RunStatus
 from services.orchestrator.tests.conftest import PROFILE, World, new_validate_run
 from services.scorer.src import main as scorer_main
 from services.scorer.src.main import app as scorer_app
-from services.scouts.src.connectors import run_scout
+from services.scouts.src.connectors import run_scout, run_sources
 from services.scouts.src.main import app as scouts_app
 from services.verdict.src.config import VerdictConfig
 from services.verdict.src.engine import VerdictInput, evaluate_verdict
@@ -221,10 +221,10 @@ async def test_connector_primitive_raises_but_the_scout_service_wraps_it() -> No
     assert [c.source for c in cards] == ["github", "github"]
 
 
-def _run_scout_with(fetch: Any) -> Any:
-    async def _run(source: str, query: str = "", limit: int = 20) -> Any:
+def _run_sources_with(fetch: Any) -> Any:
+    async def _run(sources: list[str], query: str = "", limit: int = 20, **kwargs: Any) -> Any:
         with patch("services.scouts.src.connectors._fetch_via_m5", new=fetch):
-            return await run_scout(source, query=query, limit=limit)
+            return await run_sources(sources, query=query, limit=limit, **kwargs)
 
     return _run
 
@@ -336,7 +336,9 @@ async def test_empty_source_end_to_end_through_the_orchestrator(
     async def real_agents(request: httpx.Request) -> httpx.Response:
         transport = httpx.ASGITransport(app=agents_app)
         async with httpx.AsyncClient(transport=transport, base_url="http://agents") as client:
-            resp = await client.post("/score-all", content=request.content)
+            resp = await client.post(
+                "/score-all", content=request.content, headers={"content-type": "application/json"}
+            )
         return httpx.Response(resp.status_code, content=resp.content)
 
     world.override("agents", "POST", "/score-all", real_agents)
@@ -435,7 +437,9 @@ async def test_poisoned_evidence_cannot_change_the_verdict_end_to_end(
     async def real_agents(request: httpx.Request) -> httpx.Response:
         transport = httpx.ASGITransport(app=agents_app)
         async with httpx.AsyncClient(transport=transport, base_url="http://agents") as client:
-            resp = await client.post("/score-all", content=request.content)
+            resp = await client.post(
+                "/score-all", content=request.content, headers={"content-type": "application/json"}
+            )
         return httpx.Response(resp.status_code, content=resp.content)
 
     world.override("agents", "POST", "/score-all", real_agents)

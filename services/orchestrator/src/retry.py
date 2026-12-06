@@ -5,11 +5,8 @@ from __future__ import annotations
 import asyncio
 import random
 from collections.abc import Awaitable, Callable
-from typing import TypeVar
 
 import httpx
-
-T = TypeVar("T")
 
 
 class ServiceError(Exception):
@@ -36,7 +33,7 @@ def backoff_delay(attempt: int, base: float, factor: float, jitter: float = 0.1)
     return delay + (random.uniform(0, jitter * delay) if delay > 0 else 0.0)
 
 
-async def retry_async(
+async def retry_async[T](
     fn: Callable[[], Awaitable[T]],
     *,
     attempts: int,
