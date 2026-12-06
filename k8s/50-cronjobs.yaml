@@ -48,7 +48,7 @@ spec:
             - name: scout
               image: ideon/ideon-scouts:dev
               imagePullPolicy: IfNotPresent
-              command: [python, -m, src.main, --source, github, --limit, "30"]
+              command: [sh, -c, "python -m src.main --source github --limit 30 && python -m src.main --source yc --limit 30"]
               envFrom:
                 - configMapRef: {name: ideon-config}
                 - secretRef: {name: ideon-secrets}
