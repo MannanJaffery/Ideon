@@ -15,7 +15,7 @@
   "dropped_invalid_labels": 139,
   "groq_calls": 0,
   "groq_cache_hits": 296,
-  "human_checked_rows": 0,
+  "human_checked_rows": 45,
   "notes": [
     "Ideas are real snapshot cards restated as student ideas; evidence is retrieved from the same snapshot (own card excluded) so every evidence id exists in the KB.",
     "Student profile and estimated hours per idea are SYNTHETIC (seeded) and only drive hours_ratio.",
