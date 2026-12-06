@@ -17,17 +17,12 @@ from ideon_schemas import (
 
 from services.gateway.src.cache import VersionedCache
 from services.gateway.src.db import make_session_factory
-from services.gateway.src.main import app
 from services.gateway.src.repositories.idea_repo import IdeaRepository
 
-client = TestClient(app)
 
-
-def test_auth_and_profile_flow() -> None:
+def test_auth_and_profile_flow(client: TestClient) -> None:
     email = "student_test@ideon.dev"
     reg = client.post("/auth/register", json={"email": email, "password": "secretpassword"})
-    if reg.status_code == 409:
-        reg = client.post("/auth/login", json={"email": email, "password": "secretpassword"})
     assert reg.status_code == 200
     token = reg.json()["access_token"]
     headers = {"Authorization": f"Bearer {token}"}
@@ -119,7 +114,7 @@ def test_idea_history_and_compare() -> None:
     assert len(repo.get_versions("idea_a")) == 1
 
 
-def test_health_ready_metrics() -> None:
+def test_health_ready_metrics(client: TestClient) -> None:
     assert client.get("/health").status_code == 200
     assert client.get("/ready").status_code == 200
     assert "ideon_cache_hits_total" in client.get("/metrics").text

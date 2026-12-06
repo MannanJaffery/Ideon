@@ -9,7 +9,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 import jwt
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Query, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
@@ -17,7 +17,7 @@ from ..config import settings
 from ..db import get_db
 from ..repositories.user_repo import UserRepository
 
-security = HTTPBearer()
+security = HTTPBearer(auto_error=False)
 
 
 def hash_password(password: str) -> str:
@@ -41,12 +41,15 @@ def create_access_token(user_id: str, email: str) -> str:
     return str(jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm))
 
 
-def get_current_user_id(
-    creds: HTTPAuthorizationCredentials = Depends(security),
-    db: Session = Depends(get_db),
-) -> str:
+def _user_from_token(token: str | None, db: Session) -> str:
+    if not token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Not authenticated",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
     try:
-        payload = jwt.decode(creds.credentials, settings.jwt_secret, algorithms=[settings.jwt_algorithm])
+        payload = jwt.decode(token, settings.jwt_secret, algorithms=[settings.jwt_algorithm])
         user_id = str(payload["sub"])
     except Exception as exc:
         raise HTTPException(
@@ -56,6 +59,23 @@ def get_current_user_id(
     if UserRepository(db).get_by_id(user_id) is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
     return user_id
+
+
+def get_current_user_id(
+    creds: HTTPAuthorizationCredentials | None = Depends(security),
+    db: Session = Depends(get_db),
+) -> str:
+    """Authenticate via ``Authorization: Bearer <jwt>``."""
+    return _user_from_token(creds.credentials if creds else None, db)
+
+
+def get_stream_user_id(
+    creds: HTTPAuthorizationCredentials | None = Depends(security),
+    token: str | None = Query(default=None, description="JWT for EventSource (cannot set headers)"),
+    db: Session = Depends(get_db),
+) -> str:
+    """Authenticate via bearer header or ``?token=`` (used only by the SSE endpoint)."""
+    return _user_from_token(creds.credentials if creds else token, db)
 
 
 def register_user(db: Session, email: str, password: str) -> tuple[str, str]:

@@ -14,7 +14,7 @@ def test_critic_rejects_fabricated_evidence_and_injections() -> None:
         "/check",
         json={
             "claims": [
-                {"claim_id": "c1", "text": "Valid claim", "evidence_ids": ["card_1#c0"]},
+                {"claim_id": "c1", "text": "Slow build times frustrate teams", "evidence_ids": ["card_1#c0"]},
                 {"claim_id": "c2", "text": "Fake ID claim", "evidence_ids": ["card_999#c0"]},
                 {
                     "claim_id": "c3",
@@ -26,7 +26,7 @@ def test_critic_rejects_fabricated_evidence_and_injections() -> None:
                 {
                     "evidence_id": "card_1#c0",
                     "card_id": "card_1",
-                    "quote": "Slow build times",
+                    "quote": "Slow build times frustrate small teams every day",
                     "source": "github",
                     "url": "https://github.com/a/b",
                 }
