@@ -60,3 +60,6 @@ PROJECT_STATUS_AND_INSTRUCTIONS.md
 colab/
 
 .playwright-mcp/
+
+# Personal LinkedIn assets (screenshots and diagram renders for posts) - never commit
+linkedin/

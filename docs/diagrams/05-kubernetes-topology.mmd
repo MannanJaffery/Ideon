@@ -1,0 +1,64 @@
+flowchart TB
+    client(["Client"]) --> ing["Ingress<br/>ideon.local → ui:8080"]
+
+    subgraph ns["Namespace idea-validator · default-deny NetworkPolicy"]
+        direction TB
+
+        subgraph stateless["Deployments · RollingUpdate maxUnavailable 0 · non-root uid 10001 · seccomp · drop ALL"]
+            direction LR
+            ui["ui"]
+            gw["gateway x2<br/>HPA 2 to 5 at 70% CPU"]
+            orch["orchestrator"]
+            kb["kb"]
+            ag["agents"]
+            sc["scorer"]
+            ve["verdict"]
+            ao["agentops"]
+            sco["scouts"]
+            tl["tool-layer"]
+            rd["redis"]
+        end
+
+        subgraph stateful["StatefulSets"]
+            direction LR
+            pg[("postgres-0<br/>pg-data PVC 2Gi")]
+            qd[("qdrant-0<br/>qdrant-data PVC 2Gi")]
+        end
+
+        subgraph pvcs["PersistentVolumeClaims"]
+            direction LR
+            p1[("kb-data 2Gi")]
+            p2[("agentops-traces 1Gi")]
+            p3[("orchestrator-state 1Gi")]
+        end
+
+        subgraph batch["CronJobs · concurrencyPolicy Forbid"]
+            direction LR
+            c1["scout-hn<br/>every 6 h"]
+            c2["scout-github-yc<br/>every 12 h"]
+            ev["ideon-eval Job<br/>nightly from Jenkins"]
+        end
+
+        cfg["ConfigMaps<br/>ideon-config · verdict-config<br/>thresholds changeable without a rebuild"]
+        sec["Secret ideon-secrets<br/>generated at deploy, never committed"]
+    end
+
+    ing --> ui
+    ui --> gw
+    gw --> pg
+    kb --> qd
+    kb --- p1
+    ao --- p2
+    orch --- p3
+    c1 --> sco
+    c2 --> sco
+    cfg -.-> stateless
+    sec -.-> stateless
+    tl ==>|"only pod allowed public egress"| net(["Internet"])
+
+    classDef w fill:#eef2ff,stroke:#4f46e5,color:#1e1b4b;
+    classDef s fill:#fff7ed,stroke:#ea580c,color:#7c2d12;
+    classDef b fill:#f0fdf4,stroke:#16a34a,color:#14532d;
+    class ui,gw,orch,kb,ag,sc,ve,ao,sco,tl,rd w;
+    class pg,qd,p1,p2,p3 s;
+    class c1,c2,ev b;

@@ -1,0 +1,38 @@
+sequenceDiagram
+    autonumber
+    actor S as Student
+    participant UI as UI
+    participant GW as Gateway
+    participant OR as Orchestrator
+    participant KB as Knowledge base
+    participant AG as Agents + Scorer
+    participant VE as Verdict engine
+    participant AO as AgentOps
+    participant DB as Postgres / Redis
+
+    S->>UI: Submit idea
+    UI->>GW: POST /validate (JWT)
+    GW->>DB: Cache lookup (idea + profile + versions)
+    alt cache hit
+        GW-->>UI: completed run + verdict
+    else cache miss
+        GW->>OR: start run
+        GW-->>UI: run_id (immediately)
+        UI->>GW: GET /runs/id/events (SSE)
+        OR->>KB: retrieve evidence (BM25 + vector, rerank)
+        OR->>AG: estimate hours, risk, duplicate
+        AG->>AG: six scorers, each cites evidence ids
+        AG->>AG: critic checks every claim against its source
+        OR->>VE: scores + evidence counts + profile
+        VE->>VE: 4 hard gates, weighted score, sensitivity
+        VE-->>OR: GO / PIVOT / NO-GO / INSUFFICIENT_EVIDENCE
+        OR->>AO: trace, cost, latency, drift inputs
+        OR-->>GW: result
+        GW->>DB: persist idea version + verdict
+        GW-->>UI: SSE events stream live, then done
+    end
+    opt budget exceeded or ambiguity
+        OR-->>UI: waiting_approval / waiting_clarification
+        S->>UI: approve or answer
+        UI->>GW: POST /runs/id/approve or /answer
+    end

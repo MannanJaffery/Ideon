@@ -1,0 +1,18 @@
+flowchart LR
+    ic["Ingress controller"] -->|"8080"| ui["ui"]
+    ui -->|"8000 only"| gw["gateway"]
+    gw --> svc["orchestrator · kb · verdict<br/>agents · scorer · agentops · scouts"]
+    svc <--> svc
+    scouts["scouts"] -->|"8002"| tl["tool-layer"]
+    tl ==>|"80 / 443 · public IPs only<br/>RFC1918 + link-local blocked"| net(["Public internet"])
+    ag["agents · scorer"] -.->|"443 · hosted LLM"| net
+    dns["kube-dns"]
+
+    ui -. "denied" .-> net
+    gw -. "denied" .-> net
+    ui -. "denied" .-> svc
+
+    classDef ok fill:#ecfdf5,stroke:#059669,color:#064e3b;
+    classDef out fill:#f1f5f9,stroke:#64748b,color:#0f172a;
+    class ui,gw,svc,scouts,tl,ag,dns ok;
+    class net,ic out;
