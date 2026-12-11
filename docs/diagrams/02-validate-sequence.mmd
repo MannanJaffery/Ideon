@@ -1,38 +1,29 @@
 sequenceDiagram
     autonumber
     actor S as Student
-    participant UI as UI
-    participant GW as Gateway
-    participant OR as Orchestrator
-    participant KB as Knowledge base
-    participant AG as Agents + Scorer
-    participant VE as Verdict engine
-    participant AO as AgentOps
-    participant DB as Postgres / Redis
+    participant G as Gateway
+    participant O as Orchestrator
+    participant K as Knowledge base
+    participant A as Agents + Scorer
+    participant V as Verdict engine
 
-    S->>UI: Submit idea
-    UI->>GW: POST /validate (JWT)
-    GW->>DB: Cache lookup (idea + profile + versions)
+    S->>G: POST /validate
+    G->>G: cache lookup
     alt cache hit
-        GW-->>UI: completed run + verdict
+        G-->>S: verdict
     else cache miss
-        GW->>OR: start run
-        GW-->>UI: run_id (immediately)
-        UI->>GW: GET /runs/id/events (SSE)
-        OR->>KB: retrieve evidence (BM25 + vector, rerank)
-        OR->>AG: estimate hours, risk, duplicate
-        AG->>AG: six scorers, each cites evidence ids
-        AG->>AG: critic checks every claim against its source
-        OR->>VE: scores + evidence counts + profile
-        VE->>VE: 4 hard gates, weighted score, sensitivity
-        VE-->>OR: GO / PIVOT / NO-GO / INSUFFICIENT_EVIDENCE
-        OR->>AO: trace, cost, latency, drift inputs
-        OR-->>GW: result
-        GW->>DB: persist idea version + verdict
-        GW-->>UI: SSE events stream live, then done
+        G->>O: start run
+        G-->>S: run_id, then SSE stream
+        O->>K: retrieve evidence
+        K-->>O: ranked cards
+        O->>A: score six dimensions
+        A-->>O: scores + evidence ids
+        O->>V: scores + profile
+        V-->>O: verdict + sensitivity
+        O-->>G: result (trace sent to AgentOps)
+        G-->>S: events stream live, then done
     end
-    opt budget exceeded or ambiguity
-        OR-->>UI: waiting_approval / waiting_clarification
-        S->>UI: approve or answer
-        UI->>GW: POST /runs/id/approve or /answer
+    opt budget cap or clarifying question
+        O-->>G: waiting_approval / waiting_clarification
+        S->>G: approve or answer
     end

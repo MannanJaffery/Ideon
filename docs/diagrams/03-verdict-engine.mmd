@@ -1,35 +1,23 @@
 flowchart TD
-    inp["Six dimension scores 0 to 5<br/>each with evidence ids and confidence<br/><i>Demand · Competition · Differentiation<br/>Feasibility · Risk · Learning</i>"]
-    ctx["Student profile<br/>hours · team · compute · goal"]
-
-    inp --> g
-    ctx --> g
-
-    subgraph g["Hard gates evaluated first"]
-        direction LR
-        g1["Evidence<br/>3+ sources on 2+ platforms"]
-        g2["Feasibility<br/>estimate within available hours"]
-        g3["Risk<br/>no legal or safety blocker"]
-        g4["Duplicate<br/>not a near-copy"]
-    end
-
-    g -->|"evidence gate fails"| ie(["INSUFFICIENT_EVIDENCE"])
-    g -->|"any other gate fails"| ng1(["NO-GO"])
-    g -->|"all pass"| w["Weighted score 0 to 100<br/>weights from goal and profile"]
-    w --> t{"Thresholds<br/>T_go 70 · T_no 50<br/>floor 1.5 on the first five dimensions"}
-    t -->|"70 or more and no dimension under the floor"| go(["GO"])
-    t -->|"50 to 70"| pv(["PIVOT"])
-    t -->|"below 50"| ng2(["NO-GO"])
-    go --> s["Sensitivity check · 14 perturbations<br/>each weight ±20% and least-confident score ±1<br/>any label flip → BORDERLINE, none → STABLE"]
-    pv --> s
-    ng2 --> s
-    s --> out["Verdict + evidence + what would change it<br/>engine, rubric, weight and prompt versions stamped"]
+    A["Six dimension scores 0 to 5<br/>each cites evidence ids"] --> G
+    P["Student profile<br/>hours · team · goal"] --> G
+    G{"Four hard gates<br/>evidence · feasibility<br/>risk · duplicate"}
+    G -->|"evidence gate fails"| IE(["INSUFFICIENT_EVIDENCE"])
+    G -->|"another gate fails"| N1(["NO-GO"])
+    G -->|"all pass"| W["Weighted score 0 to 100<br/>weights come from the goal"]
+    W --> T{"T_go 70 · T_no 50<br/>floor 1.5 per dimension"}
+    T -->|"70+ and above floor"| GO(["GO"])
+    T -->|"50 to 70"| PV(["PIVOT"])
+    T -->|"below 50"| N2(["NO-GO"])
+    GO --> S["Sensitivity: 14 perturbations<br/>no flip = STABLE, flip = BORDERLINE"]
+    PV --> S
+    N2 --> S
 
     classDef good fill:#ecfdf5,stroke:#059669,color:#064e3b;
     classDef mid fill:#fffbeb,stroke:#d97706,color:#78350f;
     classDef bad fill:#fef2f2,stroke:#dc2626,color:#7f1d1d;
     classDef neutral fill:#f1f5f9,stroke:#64748b,color:#0f172a;
-    class go good;
-    class pv mid;
-    class ng1,ng2 bad;
-    class ie neutral;
+    class GO good;
+    class PV mid;
+    class N1,N2 bad;
+    class IE neutral;

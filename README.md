@@ -39,76 +39,7 @@ This repository is mostly a **systems project**: the interesting part is how fou
 
 Nine Python services and one React app, each with its own Dockerfile, deployed as 13 workloads (14 pods) in a single Kubernetes namespace. The boundaries are real: internet access exists in exactly one service, the verdict engine cannot call a model, and a run survives a pod restart.
 
-```mermaid
-flowchart LR
-    user(["Student<br/>browser"])
-
-    subgraph edgeLayer["Edge"]
-        ing["Ingress<br/>ideon.local"]
-        ui["<b>UI</b><br/>React + TypeScript<br/>nginx :8080"]
-    end
-
-    subgraph control["Control plane"]
-        gw["<b>Gateway</b> :8000<br/>JWT auth · SSE · rate limits<br/>versioned cache · Alembic<br/>HPA 2 to 5 replicas"]
-        orch["<b>Orchestrator</b> :8001<br/>Discover and Validate<br/>durable state · retries<br/>budgets · approvals"]
-    end
-
-    subgraph intel["Reasoning and decision"]
-        agents["<b>Agents</b> :8004<br/>Ideator · Gap analyst · Skeptic<br/>6 scorers · Critic · rails"]
-        scorer["<b>Scorer</b> :8005<br/>fine-tuned model or<br/>heuristic baseline"]
-        verdict["<b>Verdict engine</b> :8006<br/>deterministic · no LLM<br/>4 hard gates · sensitivity"]
-        agentops["<b>AgentOps</b> :8007<br/>traces · budgets · drift<br/>prompt and rubric registry"]
-    end
-
-    subgraph evidence["Evidence pipeline"]
-        scouts["<b>Scouts</b> :8008<br/>HN · GitHub · Product Hunt · YC<br/>CronJobs + on demand"]
-        tool["<b>Tool layer</b> :8002<br/>the only internet exit<br/>allow-list · robots.txt · sanitiser"]
-        kb["<b>Knowledge base</b> :8003<br/>hybrid BM25 + vector<br/>fusion · rerank · niches"]
-    end
-
-    subgraph stateLayer["State"]
-        pg[("PostgreSQL<br/>users · ideas · versions")]
-        redis[("Redis<br/>cache · run state")]
-        qd[("Qdrant<br/>vectors")]
-        pvc[("PVCs<br/>KB · traces · run state")]
-    end
-
-    subgraph ext["External"]
-        web["Public sources<br/>HN · GitHub · PH · YC"]
-        llm["Hosted LLM<br/>Groq"]
-    end
-
-    user --> ing --> ui -->|"/api"| gw
-    gw --> orch
-    gw --- pg
-    gw --- redis
-    orch --> scouts
-    orch --> kb
-    orch --> agents
-    orch --> verdict
-    orch --> agentops
-    orch --- redis
-    orch --- pvc
-    agents --> scorer
-    agents --> kb
-    scouts --> tool
-    scouts -->|"cards"| kb
-    kb --- qd
-    kb --- pvc
-    agentops --- pvc
-    tool ==>|"only egress"| web
-    agents -.->|"fallback"| llm
-    scorer -.->|"fallback"| llm
-
-    classDef svc fill:#eef2ff,stroke:#4f46e5,color:#1e1b4b;
-    classDef det fill:#ecfdf5,stroke:#059669,color:#064e3b;
-    classDef store fill:#fff7ed,stroke:#ea580c,color:#7c2d12;
-    classDef out fill:#f1f5f9,stroke:#64748b,color:#0f172a;
-    class ui,gw,orch,agents,scorer,agentops,scouts,tool,kb svc;
-    class verdict det;
-    class pg,redis,qd,pvc store;
-    class web,llm,user,ing out;
-```
+<p align="center"><a href="docs/diagrams/01-system-architecture.svg"><img src="docs/diagrams/01-system-architecture.png" alt="Ideon system architecture: UI, gateway and orchestrator on top, an evidence pipeline and a reasoning and decision layer below, and a state layer of Postgres, Redis, Qdrant and volumes" width="100%"></a></p>
 
 **Decisions that shape the system** (full write-ups in [`docs/decisions/`](docs/decisions)):
 
@@ -145,40 +76,31 @@ What happens between pressing **Validate** and seeing a verdict. The browser nev
 sequenceDiagram
     autonumber
     actor S as Student
-    participant UI as UI
-    participant GW as Gateway
-    participant OR as Orchestrator
-    participant KB as Knowledge base
-    participant AG as Agents + Scorer
-    participant VE as Verdict engine
-    participant AO as AgentOps
-    participant DB as Postgres / Redis
+    participant G as Gateway
+    participant O as Orchestrator
+    participant K as Knowledge base
+    participant A as Agents + Scorer
+    participant V as Verdict engine
 
-    S->>UI: Submit idea
-    UI->>GW: POST /validate (JWT)
-    GW->>DB: Cache lookup (idea + profile + versions)
+    S->>G: POST /validate
+    G->>G: cache lookup
     alt cache hit
-        GW-->>UI: completed run + verdict
+        G-->>S: verdict
     else cache miss
-        GW->>OR: start run
-        GW-->>UI: run_id (immediately)
-        UI->>GW: GET /runs/id/events (SSE)
-        OR->>KB: retrieve evidence (BM25 + vector, rerank)
-        OR->>AG: estimate hours, risk, duplicate
-        AG->>AG: six scorers, each cites evidence ids
-        AG->>AG: critic checks every claim against its source
-        OR->>VE: scores + evidence counts + profile
-        VE->>VE: 4 hard gates, weighted score, sensitivity
-        VE-->>OR: GO / PIVOT / NO-GO / INSUFFICIENT_EVIDENCE
-        OR->>AO: trace, cost, latency, drift inputs
-        OR-->>GW: result
-        GW->>DB: persist idea version + verdict
-        GW-->>UI: SSE events stream live, then done
+        G->>O: start run
+        G-->>S: run_id, then SSE stream
+        O->>K: retrieve evidence
+        K-->>O: ranked cards
+        O->>A: score six dimensions
+        A-->>O: scores + evidence ids
+        O->>V: scores + profile
+        V-->>O: verdict + sensitivity
+        O-->>G: result (trace sent to AgentOps)
+        G-->>S: events stream live, then done
     end
-    opt budget exceeded or ambiguity
-        OR-->>UI: waiting_approval / waiting_clarification
-        S->>UI: approve or answer
-        UI->>GW: POST /runs/id/approve or /answer
+    opt budget cap or clarifying question
+        O-->>G: waiting_approval / waiting_clarification
+        S->>G: approve or answer
     end
 ```
 
@@ -188,40 +110,28 @@ The engine is a pure function over scores, evidence counts and the student's pro
 
 ```mermaid
 flowchart TD
-    inp["Six dimension scores 0 to 5<br/>each with evidence ids and confidence<br/><i>Demand · Competition · Differentiation<br/>Feasibility · Risk · Learning</i>"]
-    ctx["Student profile<br/>hours · team · compute · goal"]
-
-    inp --> g
-    ctx --> g
-
-    subgraph g["Hard gates evaluated first"]
-        direction LR
-        g1["Evidence<br/>3+ sources on 2+ platforms"]
-        g2["Feasibility<br/>estimate within available hours"]
-        g3["Risk<br/>no legal or safety blocker"]
-        g4["Duplicate<br/>not a near-copy"]
-    end
-
-    g -->|"evidence gate fails"| ie(["INSUFFICIENT_EVIDENCE"])
-    g -->|"any other gate fails"| ng1(["NO-GO"])
-    g -->|"all pass"| w["Weighted score 0 to 100<br/>weights from goal and profile"]
-    w --> t{"Thresholds<br/>T_go 70 · T_no 50<br/>floor 1.5 on the first five dimensions"}
-    t -->|"70 or more and no dimension under the floor"| go(["GO"])
-    t -->|"50 to 70"| pv(["PIVOT"])
-    t -->|"below 50"| ng2(["NO-GO"])
-    go --> s["Sensitivity check · 14 perturbations<br/>each weight ±20% and least-confident score ±1<br/>any label flip → BORDERLINE, none → STABLE"]
-    pv --> s
-    ng2 --> s
-    s --> out["Verdict + evidence + what would change it<br/>engine, rubric, weight and prompt versions stamped"]
+    A["Six dimension scores 0 to 5<br/>each cites evidence ids"] --> G
+    P["Student profile<br/>hours · team · goal"] --> G
+    G{"Four hard gates<br/>evidence · feasibility<br/>risk · duplicate"}
+    G -->|"evidence gate fails"| IE(["INSUFFICIENT_EVIDENCE"])
+    G -->|"another gate fails"| N1(["NO-GO"])
+    G -->|"all pass"| W["Weighted score 0 to 100<br/>weights come from the goal"]
+    W --> T{"T_go 70 · T_no 50<br/>floor 1.5 per dimension"}
+    T -->|"70+ and above floor"| GO(["GO"])
+    T -->|"50 to 70"| PV(["PIVOT"])
+    T -->|"below 50"| N2(["NO-GO"])
+    GO --> S["Sensitivity: 14 perturbations<br/>no flip = STABLE, flip = BORDERLINE"]
+    PV --> S
+    N2 --> S
 
     classDef good fill:#ecfdf5,stroke:#059669,color:#064e3b;
     classDef mid fill:#fffbeb,stroke:#d97706,color:#78350f;
     classDef bad fill:#fef2f2,stroke:#dc2626,color:#7f1d1d;
     classDef neutral fill:#f1f5f9,stroke:#64748b,color:#0f172a;
-    class go good;
-    class pv mid;
-    class ng1,ng2 bad;
-    class ie neutral;
+    class GO good;
+    class PV mid;
+    class N1,N2 bad;
+    class IE neutral;
 ```
 
 ## Docker
@@ -236,72 +146,7 @@ flowchart TD
 
 Everything under [`k8s/`](k8s) is applied with `kubectl apply -f k8s/`, in the `idea-validator` namespace.
 
-```mermaid
-flowchart TB
-    client(["Client"]) --> ing["Ingress<br/>ideon.local → ui:8080"]
-
-    subgraph ns["Namespace idea-validator · default-deny NetworkPolicy"]
-        direction TB
-
-        subgraph stateless["Deployments · RollingUpdate maxUnavailable 0 · non-root uid 10001 · seccomp · drop ALL"]
-            direction LR
-            ui["ui"]
-            gw["gateway x2<br/>HPA 2 to 5 at 70% CPU"]
-            orch["orchestrator"]
-            kb["kb"]
-            ag["agents"]
-            sc["scorer"]
-            ve["verdict"]
-            ao["agentops"]
-            sco["scouts"]
-            tl["tool-layer"]
-            rd["redis"]
-        end
-
-        subgraph stateful["StatefulSets"]
-            direction LR
-            pg[("postgres-0<br/>pg-data PVC 2Gi")]
-            qd[("qdrant-0<br/>qdrant-data PVC 2Gi")]
-        end
-
-        subgraph pvcs["PersistentVolumeClaims"]
-            direction LR
-            p1[("kb-data 2Gi")]
-            p2[("agentops-traces 1Gi")]
-            p3[("orchestrator-state 1Gi")]
-        end
-
-        subgraph batch["CronJobs · concurrencyPolicy Forbid"]
-            direction LR
-            c1["scout-hn<br/>every 6 h"]
-            c2["scout-github-yc<br/>every 12 h"]
-            ev["ideon-eval Job<br/>nightly from Jenkins"]
-        end
-
-        cfg["ConfigMaps<br/>ideon-config · verdict-config<br/>thresholds changeable without a rebuild"]
-        sec["Secret ideon-secrets<br/>generated at deploy, never committed"]
-    end
-
-    ing --> ui
-    ui --> gw
-    gw --> pg
-    kb --> qd
-    kb --- p1
-    ao --- p2
-    orch --- p3
-    c1 --> sco
-    c2 --> sco
-    cfg -.-> stateless
-    sec -.-> stateless
-    tl ==>|"only pod allowed public egress"| net(["Internet"])
-
-    classDef w fill:#eef2ff,stroke:#4f46e5,color:#1e1b4b;
-    classDef s fill:#fff7ed,stroke:#ea580c,color:#7c2d12;
-    classDef b fill:#f0fdf4,stroke:#16a34a,color:#14532d;
-    class ui,gw,orch,kb,ag,sc,ve,ao,sco,tl,rd w;
-    class pg,qd,p1,p2,p3 s;
-    class c1,c2,ev b;
-```
+<p align="center"><a href="docs/diagrams/05-kubernetes-topology.svg"><img src="docs/diagrams/05-kubernetes-topology.png" alt="Kubernetes topology of the idea-validator namespace: deployments, StatefulSets and PVCs, CronJobs, configuration and NetworkPolicy" width="100%"></a></p>
 
 | Concern | How it is done | Manifest |
 | --- | --- | --- |
@@ -322,22 +167,16 @@ The namespace starts from **default deny** for ingress and egress, then opens on
 
 ```mermaid
 flowchart LR
-    ic["Ingress controller"] -->|"8080"| ui["ui"]
+    ic["Ingress<br/>controller"] -->|"8080"| ui["ui"]
     ui -->|"8000 only"| gw["gateway"]
-    gw --> svc["orchestrator · kb · verdict<br/>agents · scorer · agentops · scouts"]
-    svc <--> svc
-    scouts["scouts"] -->|"8002"| tl["tool-layer"]
-    tl ==>|"80 / 443 · public IPs only<br/>RFC1918 + link-local blocked"| net(["Public internet"])
-    ag["agents · scorer"] -.->|"443 · hosted LLM"| net
-    dns["kube-dns"]
-
-    ui -. "denied" .-> net
-    gw -. "denied" .-> net
-    ui -. "denied" .-> svc
+    gw --> svc["internal<br/>services"]
+    sc["scouts"] --> tl["tool-layer"]
+    tl ==>|"80/443 · public IPs"| net(["Internet"])
+    ag["agents + scorer"] -.->|"443 · hosted LLM"| net
 
     classDef ok fill:#ecfdf5,stroke:#059669,color:#064e3b;
     classDef out fill:#f1f5f9,stroke:#64748b,color:#0f172a;
-    class ui,gw,svc,scouts,tl,ag,dns ok;
+    class ui,gw,svc,sc,tl,ag ok;
     class net,ic out;
 ```
 
@@ -358,47 +197,7 @@ flowchart LR
 
 Two pipelines with different jobs. **GitHub Actions gates every pull request**; **Jenkins delivers `main` to the cluster** and runs the full evaluation nightly.
 
-```mermaid
-flowchart LR
-    dev["Developer<br/>feature branch"] -->|"pull request"| pr
-
-    subgraph gha["GitHub Actions · pr-checks.yml"]
-        direction TB
-        pr["python-tests-and-gates<br/>ruff · mypy · pytest<br/>retrieval + behaviour gates"]
-        uit["ui-component-tests<br/>vitest · tsc · vite build"]
-        dock["docker-and-trivy x10<br/>build every image · scan CRITICAL"]
-        evi["eval-image<br/>regression gate in the eval container"]
-        k8v["k8s-manifest-validation<br/>kubeconform --strict"]
-    end
-
-    pr --> merge{{"all green<br/>merge to main"}}
-    uit --> merge
-    dock --> merge
-    evi --> merge
-    k8v --> merge
-
-    merge -->|"SCM poll every 5 min<br/>nightly 02:00"| j1
-
-    subgraph jenkins["Jenkins · Jenkinsfile · Docker"]
-        direction TB
-        j1["Checkout<br/>tag = commit SHA"] --> j2["Build 10 service images<br/>+ eval image"]
-        j2 --> j3["Push to registry"]
-        j3 --> j4["Deploy<br/>kubectl apply + set image<br/>rollout status per service"]
-        j4 --> j5["Smoke test<br/>all Deployments Available<br/>gateway /ready · services ok"]
-        j5 --> j6["Full evaluation Job<br/>nightly or on demand"]
-    end
-
-    j4 -.->|"failure"| rb["post failure:<br/>kubectl rollout undo<br/>every service"]
-    j5 -.->|"failure"| rb
-    j6 --> ok(["Cluster running commit SHA<br/>eval results archived"])
-
-    classDef gate fill:#eef2ff,stroke:#4f46e5,color:#1e1b4b;
-    classDef cd fill:#ecfdf5,stroke:#059669,color:#064e3b;
-    classDef bad fill:#fef2f2,stroke:#dc2626,color:#7f1d1d;
-    class pr,uit,dock,evi,k8v gate;
-    class j1,j2,j3,j4,j5,j6 cd;
-    class rb bad;
-```
+<p align="center"><a href="docs/diagrams/04-cicd-pipeline.svg"><img src="docs/diagrams/04-cicd-pipeline.png" alt="CI/CD: GitHub Actions gates every pull request, Jenkins builds, pushes, deploys, smoke-tests and evaluates main, with automatic rollback on failure" width="100%"></a></p>
 
 ### GitHub Actions: [`pr-checks.yml`](.github/workflows/pr-checks.yml)
 
@@ -584,7 +383,7 @@ eval/            retrieval, behaviour and verdict evaluation, stored baselines, 
 jobs/            snapshot ingestion and the fine-tuning pipeline
 notebooks/       QLoRA training and evaluation notebooks
 rubrics/ prompts/ versioned scoring rubrics and agent prompts
-docs/            decisions (ADRs), API contract, diagrams, screenshots, known limits, report
+docs/            decisions (ADRs), API contract, diagrams (SVG/PNG + Mermaid sources), screenshots, known limits, report
 ```
 
 ## Limitations
