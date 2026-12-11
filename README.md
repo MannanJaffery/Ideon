@@ -72,67 +72,13 @@ Shared contracts live in [`schemas/`](schemas) (Pydantic models plus exported JS
 
 What happens between pressing **Validate** and seeing a verdict. The browser never waits on one long request: the gateway answers with a `run_id` straight away and the UI follows a Server-Sent Events stream, so a run can take minutes, pause for a question or a cost approval, and resume after the orchestrator pod is restarted.
 
-```mermaid
-sequenceDiagram
-    autonumber
-    actor S as Student
-    participant G as Gateway
-    participant O as Orchestrator
-    participant K as Knowledge base
-    participant A as Agents + Scorer
-    participant V as Verdict engine
-
-    S->>G: POST /validate
-    G->>G: cache lookup
-    alt cache hit
-        G-->>S: verdict
-    else cache miss
-        G->>O: start run
-        G-->>S: run_id, then SSE stream
-        O->>K: retrieve evidence
-        K-->>O: ranked cards
-        O->>A: score six dimensions
-        A-->>O: scores + evidence ids
-        O->>V: scores + profile
-        V-->>O: verdict + sensitivity
-        O-->>G: result (trace sent to AgentOps)
-        G-->>S: events stream live, then done
-    end
-    opt budget cap or clarifying question
-        O-->>G: waiting_approval / waiting_clarification
-        S->>G: approve or answer
-    end
-```
+<p align="center"><a href="docs/diagrams/02-validate-sequence.svg"><img src="docs/diagrams/02-validate-sequence.png" alt="Sequence diagram of a Validate run: gateway returns a run_id immediately, the orchestrator calls the knowledge base, agents and verdict engine, and events stream back over SSE" width="100%"></a></p>
 
 ## Verdict engine
 
 The engine is a pure function over scores, evidence counts and the student's profile. Thresholds and gate limits are read from the `verdict-config` ConfigMap, so they can be changed without rebuilding an image, and the engine, rubric, weight and prompt versions are stamped on every verdict and into cache keys.
 
-```mermaid
-flowchart TD
-    A["Six dimension scores 0 to 5<br/>each cites evidence ids"] --> G
-    P["Student profile<br/>hours · team · goal"] --> G
-    G{"Four hard gates<br/>evidence · feasibility<br/>risk · duplicate"}
-    G -->|"evidence gate fails"| IE(["INSUFFICIENT_EVIDENCE"])
-    G -->|"another gate fails"| N1(["NO-GO"])
-    G -->|"all pass"| W["Weighted score 0 to 100<br/>weights come from the goal"]
-    W --> T{"T_go 70 · T_no 50<br/>floor 1.5 per dimension"}
-    T -->|"70+ and above floor"| GO(["GO"])
-    T -->|"50 to 70"| PV(["PIVOT"])
-    T -->|"below 50"| N2(["NO-GO"])
-    GO --> S["Sensitivity: 14 perturbations<br/>no flip = STABLE, flip = BORDERLINE"]
-    PV --> S
-    N2 --> S
-
-    classDef good fill:#ecfdf5,stroke:#059669,color:#064e3b;
-    classDef mid fill:#fffbeb,stroke:#d97706,color:#78350f;
-    classDef bad fill:#fef2f2,stroke:#dc2626,color:#7f1d1d;
-    classDef neutral fill:#f1f5f9,stroke:#64748b,color:#0f172a;
-    class GO good;
-    class PV mid;
-    class N1,N2 bad;
-    class IE neutral;
-```
+<p align="center"><a href="docs/diagrams/03-verdict-engine.svg"><img src="docs/diagrams/03-verdict-engine.png" alt="Verdict engine flow: four hard gates, weighted score, thresholds, GO PIVOT NO-GO, and a 14-run sensitivity check" width="100%"></a></p>
 
 ## Docker
 
@@ -165,20 +111,15 @@ Everything under [`k8s/`](k8s) is applied with `kubectl apply -f k8s/`, in the `
 
 The namespace starts from **default deny** for ingress and egress, then opens only what is needed. The one rule that matters most: **only the tool layer can reach the public internet**, and only on 80/443 to public addresses (private ranges and link-local are excluded). The UI can reach the gateway and nothing else.
 
-```mermaid
-flowchart LR
-    ic["Ingress<br/>controller"] -->|"8080"| ui["ui"]
-    ui -->|"8000 only"| gw["gateway"]
-    gw --> svc["internal<br/>services"]
-    sc["scouts"] --> tl["tool-layer"]
-    tl ==>|"80/443 · public IPs"| net(["Internet"])
-    ag["agents + scorer"] -.->|"443 · hosted LLM"| net
-
-    classDef ok fill:#ecfdf5,stroke:#059669,color:#064e3b;
-    classDef out fill:#f1f5f9,stroke:#64748b,color:#0f172a;
-    class ui,gw,svc,sc,tl,ag ok;
-    class net,ic out;
-```
+| From | To | Result |
+| --- | --- | --- |
+| Ingress controller | `ui` :8080 | allowed |
+| `ui` | `gateway` :8000 | allowed (the only thing the UI can reach) |
+| Any Ideon service | another Ideon service in the namespace | allowed |
+| `tool-layer` | public internet, 80/443 | allowed; RFC 1918 and link-local ranges are excluded |
+| `agents`, `scorer` | hosted LLM, 443 | allowed |
+| `gateway`, `verdict`, `scouts`, `ui` | public internet | **denied** |
+| Everything else | anywhere | **denied** (default deny, ingress and egress) |
 
 <table>
 <tr>
@@ -383,7 +324,7 @@ eval/            retrieval, behaviour and verdict evaluation, stored baselines, 
 jobs/            snapshot ingestion and the fine-tuning pipeline
 notebooks/       QLoRA training and evaluation notebooks
 rubrics/ prompts/ versioned scoring rubrics and agent prompts
-docs/            decisions (ADRs), API contract, diagrams (SVG/PNG + Mermaid sources), screenshots, known limits, report
+docs/            decisions (ADRs), API contract, diagrams (SVG and PNG), screenshots, known limits, report
 ```
 
 ## Limitations

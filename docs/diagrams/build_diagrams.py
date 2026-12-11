@@ -336,9 +336,110 @@ def kubernetes() -> str:
     return s.render()
 
 
+# --------------------------------------------------------------------------------------------------
+def sequence() -> str:
+    s = Svg(1600, 930, "Validate request lifecycle")
+    s.text(50, 40, "Ideon · what happens when you press Validate", 22, "#0f172a", 700)
+    s.text(50, 62, "the browser never waits on one long request: it gets a run_id and follows a Server-Sent Events stream", 13, "#64748b")
+    cols = {"S": 150, "G": 430, "O": 710, "K": 990, "A": 1250, "V": 1470}
+    names = {
+        "S": ("Student", "browser"), "G": ("Gateway", "auth · cache · SSE"), "O": ("Orchestrator", "run state machine"),
+        "K": ("Knowledge base", "hybrid retrieval"), "A": ("Agents + Scorer", "six scorers · critic"),
+        "V": ("Verdict engine", "no LLM"),
+    }
+    top, bottom = 90, 905
+    # background regions first
+    s.parts.append('<rect x="60" y="296" width="1480" height="64" rx="10" fill="#ecfdf5" fill-opacity="0.7" stroke="#10b981" stroke-dasharray="6 4"/>')
+    s.text(76, 316, "CACHE HIT", 12, "#047857", 700)
+    s.parts.append('<rect x="60" y="372" width="1480" height="414" rx="10" fill="#eef2ff" fill-opacity="0.6" stroke="#6366f1" stroke-dasharray="6 4"/>')
+    s.text(76, 392, "CACHE MISS: run the workflow", 12, "#4338ca", 700)
+    s.parts.append('<rect x="60" y="796" width="1480" height="104" rx="10" fill="#fffbeb" fill-opacity="0.8" stroke="#f59e0b" stroke-dasharray="6 4"/>')
+    s.text(76, 814, "OPTIONAL: budget cap or clarifying question pauses the run", 12, "#b45309", 700)
+    for k, x in cols.items():
+        s.parts.append(f'<line x1="{x}" y1="{top + 58}" x2="{x}" y2="{bottom}" stroke="#cbd5e1" stroke-width="2" stroke-dasharray="5 5"/>')
+        t, sub = names[k]
+        s.box(x - 105, top, 210, 58, t, [sub], GREEN if k == "V" else INDIGO if k != "S" else SLATE)
+
+    msgs = [
+        ("S", "G", "POST /validate (JWT)", False, 205),
+        ("G", "G", "cache lookup (idea + profile + versions)", False, 252),
+        ("G", "S", "completed verdict", True, 338),
+        ("G", "O", "start run", False, 424),
+        ("G", "S", "run_id, then SSE stream", True, 470),
+        ("O", "K", "retrieve evidence (hybrid)", False, 516),
+        ("K", "O", "ranked evidence cards", True, 556),
+        ("O", "A", "estimate hours, risk; score six dimensions", False, 596),
+        ("A", "O", "scores, each citing evidence ids; critic verified", True, 636),
+        ("O", "V", "scores + evidence counts + profile", False, 676),
+        ("V", "O", "verdict + sensitivity + what would change it", True, 716),
+        ("O", "G", "result + trace to AgentOps", True, 752),
+        ("G", "S", "stream events, then done", True, 776),
+        ("O", "G", "waiting_approval or question", True, 836),
+        ("S", "G", "approve or answer", False, 876),
+    ]
+    for i, (a, b, label, ret, y) in enumerate(msgs, start=1):
+        x1, x2 = cols[a], cols[b]
+        dash = ' stroke-dasharray="7 5"' if ret else ""
+        if a == b:
+            pts = f"M {x1} {y - 12} L {x1 + 70} {y - 12} L {x1 + 70} {y + 10} L {x1 + 6} {y + 10}"
+            s.parts.append(f'<path d="{pts}" fill="none" stroke="#475569" stroke-width="2"{dash} marker-end="url(#ah)"/>')
+            s.text(x1 + 82, y + 3, label, 13, "#334155")
+            cx, cy = x1 - 16, y - 12
+        else:
+            off = 6 if x2 > x1 else -6
+            s.parts.append(f'<line x1="{x1}" y1="{y}" x2="{x2 - off}" y2="{y}" stroke="#475569" stroke-width="2"{dash} marker-end="url(#ah)"/>')
+            s.text((x1 + x2) / 2, y - 8, label, 13, "#334155", 500, "middle")
+            cx, cy = x1 + (16 if x2 > x1 else -16), y
+        s.parts.append(f'<circle cx="{cx}" cy="{cy}" r="10" fill="#1e293b"/><text x="{cx}" y="{cy + 4}" text-anchor="middle" font-size="11" font-weight="700" fill="#fff">{i}</text>')
+    return s.render()
+
+
+# --------------------------------------------------------------------------------------------------
+def verdict() -> str:
+    s = Svg(1400, 960, "Verdict engine decision flow")
+    s.text(50, 40, "Ideon · verdict engine (M11): rules, not a model", 22, "#0f172a", 700)
+    s.text(50, 62, "same input, same verdict · thresholds and gate limits come from the verdict-config ConfigMap", 13, "#64748b")
+
+    s.box(250, 96, 380, 96, "Six dimension scores 0 to 5", ["demand · competition · differentiation", "feasibility · risk · learning", "each cites evidence ids"], INDIGO)
+    s.box(770, 96, 380, 96, "Student profile", ["available hours · team · compute", "goal sets the dimension weights"], SLATE)
+    s.arrow([(440, 192), (440, 232)])
+    s.arrow([(960, 192), (960, 232)])
+
+    s.panel(120, 232, 1160, 150, "Four hard gates, checked first", "a failed gate decides the verdict immediately", AMBER)
+    gates = [("Evidence", "3+ sources on 2+ platforms"), ("Feasibility", "estimate within available hours"),
+             ("Risk", "no legal or safety blocker"), ("Duplicate", "not a near-copy (differentiation >= 3)")]
+    for i, (t, sub) in enumerate(gates):
+        s.box(145 + i * 285, 288, 265, 70, t, [sub], AMBER)
+
+    s.box(120, 450, 330, 76, "INSUFFICIENT_EVIDENCE", ["evidence gate failed", "next steps are suggested"], SLATE)
+    s.box(480, 450, 250, 76, "NO-GO", ["feasibility, risk or", "duplicate gate failed"], RED)
+    s.arrow([(260, 382), (260, 450)], "evidence fails", lx=260, ly=416)
+    s.arrow([(605, 382), (605, 450)], "other gate fails", lx=605, ly=416, color="#dc2626")
+
+    s.box(850, 450, 430, 76, "Weighted score 0 to 100", ["weights from the student's goal", "e.g. feasibility 25% · learning 20%"], INDIGO)
+    s.arrow([(1065, 382), (1065, 450)], "all four pass", lx=1065, ly=416, color="#059669")
+
+    s.box(850, 580, 430, 76, "Thresholds", ["T_go 70 · T_no 50", "floor 1.5 on the first five dimensions"], INDIGO)
+    s.arrow([(1065, 526), (1065, 580)])
+
+    s.box(640, 730, 200, 80, "GO", ["70 or more and", "no dimension under floor"], GREEN)
+    s.box(880, 730, 200, 80, "PIVOT", ["50 to 70"], AMBER)
+    s.box(1120, 730, 200, 80, "NO-GO", ["below 50"], RED)
+    s.arrow([(1065, 656), (1065, 690), (740, 690), (740, 730)], color="#059669")
+    s.arrow([(1065, 690), (980, 690), (980, 730)], color="#475569")
+    s.arrow([(1065, 690), (1220, 690), (1220, 730)], color="#dc2626")
+
+    s.box(300, 860, 1020, 76, "Sensitivity check: 14 perturbations", ["each weight +/-20% and the least-confident score +/-1 · any label flip = BORDERLINE, none = STABLE", "output also lists what would change the verdict and stamps engine, rubric, weight and prompt versions"], BLUE)
+    for x in (740, 980, 1220):
+        s.arrow([(x, 810), (x, 860)], width=1.8)
+    return s.render()
+
+
 def main() -> None:
     for name, fn in (
         ("01-system-architecture", architecture),
+        ("02-validate-sequence", sequence),
+        ("03-verdict-engine", verdict),
         ("04-cicd-pipeline", cicd),
         ("05-kubernetes-topology", kubernetes),
     ):
